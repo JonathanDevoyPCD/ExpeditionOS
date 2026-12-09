@@ -204,10 +204,8 @@ export async function POST(request: NextRequest) {
     const route = suppliedRoute ?? parseGpx(await readFile(path.join(process.cwd(), "The Summit Leg Breaker.gpx"), "utf8"));
     const poiDataset = await (suppliedRoute ? getRoutePoisForRoute(route, 1.5, suppliedAnchors) : getRoutePois(1.5)).catch(() => null);
     const candidates = chooseCandidates(question, poiDataset?.items ?? []);
-    const model = chooseModel(question);
-    const outputText = await generateGeminiJson({
-      model,
-      thinkingLevel: model === "gemini-4-hydrogen" ? "medium" : "low",
+    let model = chooseModel(question);
+    const requestOptions = {
       maxOutputTokens: 1800,
       timeoutMs: 55_000,
       systemInstruction: [
@@ -256,7 +254,20 @@ export async function POST(request: NextRequest) {
         unavailableContext: [...(readinessEvidence ? [] : ["rider training history"]), "live weather", "road or trail access", "current business status", "prices and stock"],
       }),
       schema: analysisSchema,
-    });
+    };
+    let outputText: string;
+    try {
+      outputText = await generateGeminiJson({
+        ...requestOptions,
+        model,
+        thinkingLevel: model === "gemini-4-hydrogen" ? "medium" : "low",
+      });
+    } catch (error) {
+      if (!(error instanceof GeminiApiError) || error.status !== 503 || model !== "gemini-4-hydrogen") throw error;
+      model = "gemini-3.5-flash-lite";
+      console.warn("Gemini 4 Hydrogen unavailable for route analysis; retrying with Flash-Lite.");
+      outputText = await generateGeminiJson({ ...requestOptions, model, thinkingLevel: "low" });
+    }
 
     const analysis = JSON.parse(outputText) as RouteAnalysis;
     const candidateMap = new Map(candidates.map((poi) => [poi.id, poi]));
