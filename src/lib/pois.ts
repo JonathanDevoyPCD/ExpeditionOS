@@ -40,7 +40,7 @@ function routeOverpassQuery(route: RouteDataset, anchors: RouteAnchor[] = []) {
   return `[out:json][timeout:40];(${statements});out center tags;`;
 }
 
-async function fetchElements(route: RouteDataset, anchors: RouteAnchor[] = []) {
+async function fetchElements(route: RouteDataset, anchors: RouteAnchor[] = [], timeoutMs = 45_000) {
   const anchorKey = anchors.map((anchor) => `${anchor.lat.toFixed(2)},${anchor.lon.toFixed(2)}`).join(";");
   const key = `${route.id}:${route.bounds.flat().map((value) => value.toFixed(3)).join(":")}:${anchorKey}`;
   const cached = cache.get(key);
@@ -52,7 +52,10 @@ async function fetchElements(route: RouteDataset, anchors: RouteAnchor[] = []) {
     const query = route.metrics.distanceKm > 140 ? routeOverpassQuery(route, anchors) : overpassQuery(route.bounds, 5);
     let data: OverpassPlaceResponse | null = null;
     let lastStatus = 502;
+    const deadline = Date.now() + timeoutMs;
     for (const endpoint of [OVERPASS_URL, OVERPASS_FALLBACK_URL]) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) break;
       try {
         const response = await fetch(endpoint, {
           method: "POST",
@@ -61,7 +64,7 @@ async function fetchElements(route: RouteDataset, anchors: RouteAnchor[] = []) {
             "User-Agent": "ExpeditionOS-development/0.2",
           },
           body: new URLSearchParams({ data: query }),
-          signal: AbortSignal.timeout(45_000),
+          signal: AbortSignal.timeout(remainingMs),
         });
         lastStatus = response.status;
         if (!response.ok) continue;
@@ -71,7 +74,10 @@ async function fetchElements(route: RouteDataset, anchors: RouteAnchor[] = []) {
         continue;
       }
     }
-    if (!data) throw new Error(`OpenStreetMap service returned ${lastStatus}.`);
+    if (!data) {
+      if (Date.now() >= deadline) throw new Error("OpenStreetMap lookup exceeded its time budget.");
+      throw new Error(`OpenStreetMap service returned ${lastStatus}.`);
+    }
     const result = {
       elements: data.elements ?? [],
       timestamp: data.osm3s?.timestamp_osm_base ?? null,
@@ -87,14 +93,14 @@ async function fetchElements(route: RouteDataset, anchors: RouteAnchor[] = []) {
   return request;
 }
 
-export async function getRoutePois(corridorKm = 1.5): Promise<PoiDataset> {
+export async function getRoutePois(corridorKm = 1.5, timeoutMs = 45_000): Promise<PoiDataset> {
   const xml = await readFile(path.join(process.cwd(), "The Summit Leg Breaker.gpx"), "utf8");
   const route = parseGpx(xml);
-  return getRoutePoisForRoute(route, corridorKm);
+  return getRoutePoisForRoute(route, corridorKm, [], timeoutMs);
 }
 
-export async function getRoutePoisForRoute(route: RouteDataset, corridorKm = 1.5, anchors: RouteAnchor[] = []): Promise<PoiDataset> {
-  const { elements, timestamp } = await fetchElements(route, anchors);
+export async function getRoutePoisForRoute(route: RouteDataset, corridorKm = 1.5, anchors: RouteAnchor[] = [], timeoutMs = 45_000): Promise<PoiDataset> {
+  const { elements, timestamp } = await fetchElements(route, anchors, timeoutMs);
 
   const items = elements.flatMap<RoutePoi>((element) => {
     const place = mapPlaceFromElement(element);

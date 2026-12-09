@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse, type NextRequest } from "next/server";
 import { parseGpx } from "@/lib/gpx";
-import { GeminiApiError, generateGeminiJson } from "@/lib/gemini";
+import { GeminiApiError, GeminiResponseError, generateGeminiJson } from "@/lib/gemini";
 import { getRoutePois, getRoutePoisForRoute } from "@/lib/pois";
 import type { RouteAnalysis } from "@/types/analysis";
 import type { PoiCategory, RoutePoi } from "@/types/poi";
@@ -202,12 +202,16 @@ export async function POST(request: NextRequest) {
 
   try {
     const route = suppliedRoute ?? parseGpx(await readFile(path.join(process.cwd(), "The Summit Leg Breaker.gpx"), "utf8"));
-    const poiDataset = await (suppliedRoute ? getRoutePoisForRoute(route, 1.5, suppliedAnchors) : getRoutePois(1.5)).catch(() => null);
+    const poiDataset = await (suppliedRoute
+      ? getRoutePoisForRoute(route, 1.5, suppliedAnchors, 7_000)
+      : getRoutePois(1.5, 7_000)).catch((error) => {
+      console.warn("Route analysis POI context unavailable", error instanceof Error ? error.message : "Unknown error");
+      return null;
+    });
     const candidates = chooseCandidates(question, poiDataset?.items ?? []);
     let model = chooseModel(question);
     const requestOptions = {
       maxOutputTokens: 1800,
-      timeoutMs: 55_000,
       systemInstruction: [
         "You are Expedition OS, a cautious expert cycling and bikepacking route analyst.",
         "Use only the supplied route facts and mapped OpenStreetMap candidates.",
@@ -261,12 +265,26 @@ export async function POST(request: NextRequest) {
         ...requestOptions,
         model,
         thinkingLevel: model === "gemini-4-hydrogen" ? "medium" : "low",
+        timeoutMs: model === "gemini-4-hydrogen" ? 10_000 : 35_000,
       });
     } catch (error) {
-      if (!(error instanceof GeminiApiError) || error.status < 500 || error.status >= 600 || model !== "gemini-4-hydrogen") throw error;
+      const retryableApiError = error instanceof GeminiApiError && error.status >= 500 && error.status < 600;
+      const incompleteResponse = error instanceof GeminiResponseError;
+      const timedOut = error instanceof Error && error.name === "TimeoutError";
+      if ((!retryableApiError && !incompleteResponse && !timedOut) || model !== "gemini-4-hydrogen") throw error;
       model = "gemini-3.5-flash-lite";
-      console.warn(`Gemini 4 Hydrogen returned HTTP ${error.status} for route analysis; retrying with Flash-Lite.`);
-      outputText = await generateGeminiJson({ ...requestOptions, model, thinkingLevel: "low" });
+      const reason = error instanceof GeminiApiError
+        ? `HTTP ${error.status}`
+        : error instanceof GeminiResponseError
+          ? `incomplete response (${error.responseStatus}; steps: ${error.stepTypes.join(",") || "none"})`
+          : "request timed out";
+      console.warn(`Gemini 4 Hydrogen route analysis had ${reason}; retrying with Flash-Lite.`);
+      outputText = await generateGeminiJson({
+        ...requestOptions,
+        model,
+        thinkingLevel: "low",
+        timeoutMs: 35_000,
+      });
     }
 
     const analysis = JSON.parse(outputText) as RouteAnalysis;

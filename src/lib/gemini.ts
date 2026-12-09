@@ -30,6 +30,13 @@ export class GeminiApiError extends Error {
   }
 }
 
+export class GeminiResponseError extends Error {
+  constructor(readonly responseStatus: string, readonly stepTypes: string[]) {
+    super("Gemini returned an empty response.");
+    this.name = "GeminiResponseError";
+  }
+}
+
 export async function generateGeminiJson({
   model,
   systemInstruction,
@@ -70,7 +77,9 @@ export async function generateGeminiJson({
     .find((text): text is string => typeof text === "string" && text.length > 0);
 
   if (result.status !== "completed" || !outputText) {
-    throw new Error("Gemini returned an empty response.");
+    const responseStatus = typeof result.status === "string" ? result.status : "unknown";
+    const stepTypes = (result.steps ?? []).map((step) => typeof step.type === "string" ? step.type : "unknown");
+    throw new GeminiResponseError(responseStatus, stepTypes);
   }
 
   return outputText;
