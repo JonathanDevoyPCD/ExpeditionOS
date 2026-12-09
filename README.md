@@ -14,11 +14,11 @@ The first working slice includes:
 - An interactive MapLibre route map with 2D and 3D terrain modes.
 - Switchable Default, Topographic, Terrain, Satellite and Global/globe views. OpenTopoMap is the immediate contour-map fallback; Google Roadmap, Terrain and Satellite activate through Map Tiles API when that service is enabled for the configured Cloud project.
 - A linked elevation profile for inspecting points along the route.
-- Private server-side OpenAI configuration through `.env.local`.
-- Live structured OpenAI route analysis with feasibility, risks, preparation steps and explicit assumptions.
+- Private server-side Gemini configuration through `.env.local`.
+- Live structured Gemini route analysis with feasibility, risks, preparation steps and explicit assumptions.
 - A route-aware Copilot prompt that never exposes the API key to the browser.
 - Manual route creation through map clicks and explicit place search.
-- GPT-5.6 Luna adventure creation for multi-day bikepacking prompts.
+- Gemini 4 Hydrogen adventure creation for multi-day bikepacking prompts.
 - Real bicycle routing through Valhalla with Open-Meteo elevation enrichment.
 - A map-wide OpenStreetMap discovery layer that loads before a route exists, with clusters and toggles for food, fuel, shops, lodging, services, water and highlights.
 - A two-stage place loader: 20 popular Google places can appear in roughly the first response on Google basemaps, while the broader community OpenStreetMap layer continues loading and is merged without duplicate markers.
@@ -74,7 +74,7 @@ SA ID, passport, medical and emergency fields are optional. The alpha includes p
 
 ## Private provider configuration
 
-Copy `.env.example` to `.env.local` and keep real credentials only in `.env.local`. `GOOGLE_API_KEY` is used exclusively by server route handlers and is never returned to the browser. Restrict the Google key to the specific server-side APIs ExpeditionOS uses and configure billing budgets and quota alerts before deployment.
+Copy `.env.example` to `.env.local` and keep real credentials only in `.env.local`. Set `GEMINI_API_KEY` for server-side Gemini route analysis and planning; keep it private and never return it to the browser. `GOOGLE_API_KEY` is separate and is used by server-side Google Maps, Places, and Weather integrations. Restrict each Google key to its required APIs and configure billing budgets and quota alerts before deployment.
 
 ## Strava setup
 

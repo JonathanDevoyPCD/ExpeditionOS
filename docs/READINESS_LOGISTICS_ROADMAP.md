@@ -30,7 +30,7 @@ The product is not a generic hotel browser. Route boundaries, rider capability a
 - Calculate deterministic distance, climbing, duration, recent-volume, recency and consecutive-day factors.
 - Return a versioned score, confidence, largest gap, comparable completed rides and explicit unknowns.
 - Keep Strava history and scores private to the rider, including on shared trips.
-- Show deterministic output even when OpenAI is unavailable.
+- Show deterministic output even when Gemini is unavailable.
 
 ### Readiness screen
 

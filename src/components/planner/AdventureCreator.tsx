@@ -346,7 +346,7 @@ export default function AdventureCreator({
       <div className="grid gap-5 xl:grid-cols-[420px_minmax(0,1fr)]">
         <aside className="space-y-4">
           <article className="glass-panel rounded-[24px] p-5">
-            <div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-[#86b9b0]/12 text-[#86b9b0]">{mode === "manual" ? <Route className="size-5" /> : <Bot className="size-5" />}</span><div><h3 className="text-sm font-semibold text-white">{mode === "manual" ? "Manual route" : "Expedition Copilot"}</h3><p className="text-[10px] text-[#d0d6d6]/38">{mode === "manual" ? "Click, search or choose a mapped place" : "GPT-5.6 Luna creates the first draft"}</p></div></div>
+            <div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-[#86b9b0]/12 text-[#86b9b0]">{mode === "manual" ? <Route className="size-5" /> : <Bot className="size-5" />}</span><div><h3 className="text-sm font-semibold text-white">{mode === "manual" ? "Manual route" : "Expedition Copilot"}</h3><p className="text-[10px] text-[#d0d6d6]/38">{mode === "manual" ? "Click, search or choose a mapped place" : "Gemini 4 Hydrogen creates the first draft"}</p></div></div>
             {mode === "manual" ? <>
               <label className="mt-5 block text-[10px] font-semibold uppercase tracking-wider text-[#86b9b0]/55">Route name</label>
               <input value={name} onChange={(event) => setName(event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-white/[0.08] bg-[#041421]/55 px-3 text-xs text-white outline-none focus:border-[#86b9b0]/35" />

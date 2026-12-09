@@ -25,5 +25,5 @@ export type RouteAnalysis = {
 export type AnalysisResponse = {
   analysis: RouteAnalysis;
   places: import("@/types/poi").RoutePoi[];
-  model: "gpt-5.6-luna" | "gpt-5.6-terra" | string;
+  model: "gemini-4-hydrogen" | "gemini-3.5-flash-lite";
 };

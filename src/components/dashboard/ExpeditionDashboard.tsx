@@ -254,10 +254,10 @@ function AnalysisDrawer({
         <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-white/[0.07] bg-[#041421]/92 px-5 py-4 backdrop-blur-xl sm:px-7">
           <span className="grid size-10 place-items-center rounded-xl bg-[#86b9b0]/12 text-[#86b9b0]"><Sparkles className="size-5" /></span>
           <div>
-            <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#86b9b0]/55">OpenAI route intelligence</p>
+            <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#86b9b0]/55">Gemini route intelligence</p>
             <h2 id="analysis-title" className="mt-0.5 text-base font-semibold text-white">{routeName}</h2>
           </div>
-          {model && <span className="ml-auto rounded-full bg-[#86b9b0]/10 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider text-[#86b9b0]">{model.endsWith("luna") ? "Luna" : model.endsWith("terra") ? "Terra" : model}</span>}
+          {model && <span className="ml-auto rounded-full bg-[#86b9b0]/10 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider text-[#86b9b0]">{model === "gemini-4-hydrogen" ? "Hydrogen" : model === "gemini-3.5-flash-lite" ? "Flash-Lite" : model}</span>}
           <button onClick={onClose} className="grid size-9 place-items-center rounded-xl border border-white/[0.08] text-[#d0d6d6]/55 transition hover:bg-white/[0.05] hover:text-white" aria-label="Close analysis panel">
             <X className="size-4" />
           </button>

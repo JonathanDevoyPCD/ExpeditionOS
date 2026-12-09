@@ -1,5 +1,5 @@
-import OpenAI from "openai";
 import { NextResponse, type NextRequest } from "next/server";
+import { GeminiApiError, generateGeminiJson } from "@/lib/gemini";
 import { buildBicycleRoute, geocodeLocation } from "@/lib/routeProviders";
 import type { CopilotBlueprint, RouteAnchor, RoutePreferences } from "@/types/adventure";
 
@@ -75,8 +75,8 @@ async function resolvePlannedLocation(name: string, searchQuery: string) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!process.env.OPENAI_API_KEY) {
-    return NextResponse.json({ error: "OpenAI is not configured for this workspace." }, { status: 503 });
+  if (!process.env.GEMINI_API_KEY) {
+    return NextResponse.json({ error: "Gemini is not configured for this workspace. Set GEMINI_API_KEY in .env.local." }, { status: 503 });
   }
 
   try {
@@ -86,13 +86,13 @@ export async function POST(request: NextRequest) {
     if (!prompt) return NextResponse.json({ error: "Describe the adventure you want to create." }, { status: 400 });
     if (!startLocation) return NextResponse.json({ error: "Enter the ride's starting place." }, { status: 400 });
 
-    const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 35_000, maxRetries: 1 });
-    const response = await client.responses.create({
-      model: "gpt-5.6-luna",
-      store: false,
-      reasoning: { effort: "low" },
-      max_output_tokens: 1800,
-      instructions: [
+    const model = "gemini-4-hydrogen";
+    const outputText = await generateGeminiJson({
+      model,
+      thinkingLevel: "low",
+      maxOutputTokens: 1800,
+      timeoutMs: 35_000,
+      systemInstruction: [
         "You are Expedition OS, a careful South African bicycle touring route planner.",
         "Turn the request into a compact sequence of real towns, parks, or areas that a geocoder can locate.",
         "Use the supplied starting place as the exact first anchor. If the request says 'and back' or round trip, make the final anchor the same starting place.",
@@ -101,19 +101,10 @@ export async function POST(request: NextRequest) {
         "Set searchQuery to a precise South African place query. Keep the sequence in travel order.",
       ].join(" "),
       input: JSON.stringify({ request: prompt, startLocation, requestedDays: body.days ?? null }),
-      text: {
-        verbosity: "low",
-        format: {
-          type: "json_schema",
-          name: "expedition_blueprint",
-          description: "A geocodable multi-day bicycle route blueprint.",
-          strict: true,
-          schema: blueprintSchema,
-        },
-      },
+      schema: blueprintSchema,
     });
 
-    const blueprint = JSON.parse(response.output_text) as CopilotBlueprint;
+    const blueprint = JSON.parse(outputText) as CopilotBlueprint;
     const anchors: RouteAnchor[] = [];
     for (let index = 0; index < blueprint.anchors.length; index += 1) {
       const planned = blueprint.anchors[index];
@@ -139,15 +130,18 @@ export async function POST(request: NextRequest) {
       "Copilot plan · OpenStreetMap routing via Valhalla · elevation via Open-Meteo",
       body.preferences,
     );
-    return NextResponse.json({ blueprint, route, anchors, model: "gpt-5.6-luna" });
+    return NextResponse.json({ blueprint, route, anchors, model });
   } catch (error) {
-    if (error instanceof OpenAI.AuthenticationError) {
-      return NextResponse.json({ error: "The private OpenAI key was rejected. Replace it in .env.local." }, { status: 503 });
+    if (error instanceof GeminiApiError && (error.status === 401 || error.status === 403)) {
+      return NextResponse.json({ error: "The Gemini API key was rejected or lacks access. Check GEMINI_API_KEY and Google AI Studio billing." }, { status: 503 });
     }
-    if (error instanceof OpenAI.RateLimitError) {
-      return NextResponse.json({ error: "The Copilot is temporarily rate-limited." }, { status: 429 });
+    if (error instanceof GeminiApiError && error.status === 429) {
+      return NextResponse.json({ error: "Gemini is temporarily rate-limited or the project usage limit was reached." }, { status: 429 });
     }
-    console.error("Copilot route planning failed", error instanceof Error ? error.message : "Unknown error");
+    if (error instanceof SyntaxError) {
+      return NextResponse.json({ error: "Gemini returned an unreadable route plan. Please try again." }, { status: 502 });
+    }
+    console.error("Gemini route planning failed", error instanceof Error ? error.message : "Unknown error");
     return NextResponse.json({ error: error instanceof Error ? error.message : "The Copilot route could not be created." }, { status: 502 });
   }
 }

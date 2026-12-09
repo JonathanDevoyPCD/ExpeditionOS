@@ -10,7 +10,7 @@ Primary platform: responsive web application
 
 ## Current implementation status
 
-The first vertical slice now supports three equal route sources: the bundled GPX, a route built manually from map clicks or explicit place searches, and a plain-language Copilot plan. All three become the same normalized route dataset and can use the dashboard map, elevation profile, OpenStreetMap place layers, itinerary tools, grounded OpenAI analysis and GPX export.
+The first vertical slice now supports three equal route sources: the bundled GPX, a route built manually from map clicks or explicit place searches, and a plain-language Copilot plan. All three become the same normalized route dataset and can use the dashboard map, elevation profile, OpenStreetMap place layers, itinerary tools, grounded Gemini analysis and GPX export.
 
 Implemented locally:
 
@@ -18,7 +18,7 @@ Implemented locally:
 - server-side South African place search through Nominatim with caching and conservative rate limiting;
 - bicycle routing through Valhalla, split into stages for long multi-day trips;
 - sampled route elevation through Open-Meteo;
-- GPT-5.6 Luna typed adventure blueprints with geocoded towns and overnight areas;
+- Gemini 4 Hydrogen typed adventure blueprints with geocoded towns and overnight areas;
 - a pre-route OpenStreetMap discovery map with clustered, independently toggleable lodging, food, fuel, grocery, shopping, water, service and highlight layers;
 - Default, worldwide topographic, terrain, satellite and globe basemap modes with Google Map Tiles activation and OpenTopoMap fallback;
 - staged place discovery that renders a fast popular-place result set before broader community coverage completes;
@@ -58,7 +58,7 @@ The result must not be a simple AI opinion. It should be a calculated report wit
 
 Choose **Next.js + Tailwind + TypeScript** from the supplied architecture options.
 
-Next.js is still React, but it also provides server-side route handlers. Expedition OS needs those server boundaries for Strava OAuth, refresh tokens, webhooks, OpenAI calls, mapping-provider keys and GPX processing. A browser-only React application would need a separate backend before it could handle these responsibilities safely.
+Next.js is still React, but it also provides server-side route handlers. Expedition OS needs those server boundaries for Strava OAuth, refresh tokens, webhooks, Gemini calls, mapping-provider keys and GPX processing. A browser-only React application would need a separate backend before it could handle these responsibilities safely.
 
 Tailwind is a good fit for the product, but the finished interface should not look like a generic admin dashboard. TailAdmin can provide layout and form patterns while the product develops its own map-led expedition identity.
 
@@ -73,7 +73,7 @@ Recommended foundation:
 | Elevation | Open-Meteo Elevation API | Sampled Copernicus DEM elevation without exposing a client key |
 | Place search | Nominatim and Overpass | Explicit geocoding plus route-aware OpenStreetMap services and lodging |
 | Athlete data | Strava REST API and webhooks | Predictable product integration, OAuth and incremental activity updates |
-| AI | OpenAI Responses API with Structured Outputs | Converts text into typed intent and turns computed evidence into a consistent report |
+| AI | Google Gemini Interactions API with structured outputs | Converts text into typed intent and turns computed evidence into a consistent report |
 | Persistence | PostgreSQL-compatible database | Durable normalized route, activity and analysis records |
 | File storage | Private object storage | Optional retention of original GPX files and derived artefacts |
 | Deployment | A Node.js-capable host | Required for route handlers, OAuth callbacks and webhook processing |
@@ -130,7 +130,7 @@ The application should never turn these into a guarantee. "Possible" means that 
 ### 4.2 Describe a route in plain language
 
 1. The rider enters an idea.
-2. The OpenAI API converts the text into a typed `AdventureIntent`, not a finished route.
+2. The Gemini API converts the text into a typed `AdventureIntent`, not a finished route.
 3. Expedition OS resolves places through geocoding and identifies missing facts.
 4. The rider answers only the material ambiguities, such as starting point, one-way versus return, bike type, available days or acceptable road use.
 5. The routing service produces one or more candidate routes.
@@ -154,7 +154,7 @@ flowchart LR
     API --> INTAKE["Route intake"]
     INTAKE --> GPX["GPX parser and validator"]
     INTAKE --> INTENT["Text intent parser"]
-    INTENT --> OPENAI["OpenAI Responses API"]
+    INTENT --> GEMINI["Google Gemini Interactions API"]
     INTENT --> ROUTER["Routing and geocoding API"]
 
     GPX --> ENGINE["Deterministic analysis engine"]
@@ -255,7 +255,7 @@ The analysis engine sends the model a compact JSON object containing only valida
 - assumptions supplied by the rider;
 - suggested adjustments already calculated by the engine.
 
-The OpenAI response should conform to a schema with sections such as `verdict`, `confidence`, `strengths`, `gaps`, `unknowns`, `comparableActivities`, `recommendedChanges` and `nextQuestions`.
+The Gemini response should conform to a schema with sections such as `verdict`, `confidence`, `strengths`, `gaps`, `unknowns`, `comparableActivities`, `recommendedChanges` and `nextQuestions`.
 
 ## 7. Report design
 
@@ -381,7 +381,7 @@ Acceptance criteria:
 
 ### Milestone 4: Evidence-backed AI report
 
-Connect the OpenAI Responses API after the deterministic output is stable.
+Connect the Gemini Interactions API after the deterministic output is stable.
 
 Acceptance criteria:
 
@@ -423,7 +423,7 @@ Acceptance criteria:
 ## 11. Testing strategy
 
 - unit tests for GPX geometry, elevation gain, grade bands and route splitting;
-- contract tests for Strava, routing and OpenAI response schemas;
+- contract tests for Strava, routing and Gemini response schemas;
 - deterministic readiness fixtures with expected factors and confidence;
 - webhook idempotency and token-refresh integration tests;
 - end-to-end tests for connect, upload, analyze, save and reopen flows;
@@ -441,7 +441,7 @@ The most important validation is not whether the report sounds convincing. It is
 - Validate OAuth state and webhook challenges.
 - Make sync and webhook operations idempotent.
 - Apply strict GPX file size, parsing and coordinate limits.
-- Do not send raw Strava streams or full GPX files to OpenAI when a compact evidence packet is enough.
+- Do not send raw Strava streams or full GPX files to Gemini when a compact evidence packet is enough.
 - Give the rider controls to delete uploaded files, imported data and generated reports.
 - Label generated advice as planning guidance, not medical or safety certification.
 - Record data provenance so estimates cannot be mistaken for confirmed facts.
@@ -450,7 +450,7 @@ The most important validation is not whether the report sounds convincing. It is
 
 - Strava's REST API provides activities, routes, gear and activity streams through OAuth. New applications begin in single-player mode, which matches the first release. Webhooks should replace repeated polling for activity changes.
 - openrouteservice supports cycling directions and elevation enrichment. Its hosted API has request restrictions, so the provider must sit behind an internal adapter that can later be replaced or self-hosted.
-- OpenAI Structured Outputs should be used for typed adventure intent and report schemas. Schema compliance does not make the factual values correct, so all factual values must come from the deterministic engine.
+- Gemini structured outputs should be used for typed adventure intent and report schemas. Schema compliance does not make the factual values correct, so all factual values must come from the deterministic engine.
 - Next.js route handlers provide the required server boundary for OAuth callbacks, webhooks and private provider calls. Environment variables without the public prefix stay on the server when used correctly.
 
 Official references:
@@ -461,8 +461,8 @@ Official references:
 - [Strava rate limits and single-player mode](https://developers.strava.com/docs/rate-limits/)
 - [openrouteservice API documentation](https://openrouteservice.org/dev/)
 - [openrouteservice hosted API restrictions](https://openrouteservice.org/restrictions/)
-- [OpenAI API quickstart and Responses API](https://platform.openai.com/docs/quickstart)
-- [OpenAI Structured Outputs](https://openai.com/index/introducing-structured-outputs-in-the-api/)
+- [Gemini Interactions API](https://ai.google.dev/gemini-api/docs/interactions-overview)
+- [Gemini structured outputs](https://ai.google.dev/gemini-api/docs/structured-output)
 - [Next.js route handlers](https://nextjs.org/docs/app/getting-started/route-handlers)
 - [Next.js environment variables](https://nextjs.org/docs/app/guides/environment-variables)
 - [Tailwind framework guides](https://tailwindcss.com/docs/installation/framework-guides)
@@ -480,7 +480,7 @@ These do not block the first technical spike, but they should be decided before 
 
 ## 15. Recommended immediate next step
 
-Before building the polished UI, run a thin technical spike with one known GPX file and a small export of representative Strava activities. The spike should produce a plain JSON readiness result with no AI-generated prose. Once the calculations are believable, add the OpenAI report layer and then design the full Tailwind experience around the trusted result.
+Before building the polished UI, run a thin technical spike with one known GPX file and a small export of representative Strava activities. The spike should produce a plain JSON readiness result with no AI-generated prose. Once the calculations are believable, add the Gemini report layer and then design the full Tailwind experience around the trusted result.
 
 ## 16. Approved next sequence
 

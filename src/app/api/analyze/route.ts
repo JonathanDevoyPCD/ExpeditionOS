@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import OpenAI from "openai";
 import { NextResponse, type NextRequest } from "next/server";
 import { parseGpx } from "@/lib/gpx";
+import { GeminiApiError, generateGeminiJson } from "@/lib/gemini";
 import { getRoutePois, getRoutePoisForRoute } from "@/lib/pois";
 import type { RouteAnalysis } from "@/types/analysis";
 import type { PoiCategory, RoutePoi } from "@/types/poi";
@@ -92,9 +92,8 @@ function chooseCandidates(question: string, items: RoutePoi[]) {
 }
 
 function chooseModel(question: string) {
-  if (process.env.OPENAI_MODEL) return process.env.OPENAI_MODEL;
   const complex = /possible|feasib|safe|risk|readiness|training|weather|emergency|multi.?day|bikepack|entire route|assess|difficulty|prepare/i.test(question);
-  return complex ? "gpt-5.6-terra" : "gpt-5.6-luna";
+  return complex ? "gemini-4-hydrogen" : "gemini-3.5-flash-lite";
 }
 
 function sanitizeReadinessEvidence(value: unknown) {
@@ -180,8 +179,8 @@ function nullableNumber(value: unknown, minimum: number, maximum: number) { retu
 function safeStrings(value: unknown, maximumItems: number, maximumLength: number) { return Array.isArray(value) ? value.flatMap((item) => typeof item === "string" && item.trim() ? [item.trim().slice(0, maximumLength)] : []).slice(0, maximumItems) : []; }
 
 export async function POST(request: NextRequest) {
-  if (!process.env.OPENAI_API_KEY) {
-    return NextResponse.json({ error: "OpenAI is not configured for this workspace." }, { status: 503 });
+  if (!process.env.GEMINI_API_KEY) {
+    return NextResponse.json({ error: "Gemini is not configured for this workspace. Set GEMINI_API_KEY in .env.local." }, { status: 503 });
   }
 
   let question = "Assess whether this cycling route is practical and explain how a rider should prepare.";
@@ -206,14 +205,12 @@ export async function POST(request: NextRequest) {
     const poiDataset = await (suppliedRoute ? getRoutePoisForRoute(route, 1.5, suppliedAnchors) : getRoutePois(1.5)).catch(() => null);
     const candidates = chooseCandidates(question, poiDataset?.items ?? []);
     const model = chooseModel(question);
-    const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 55_000, maxRetries: 1 });
-
-    const response = await client.responses.create({
+    const outputText = await generateGeminiJson({
       model,
-      store: false,
-      reasoning: { effort: model.endsWith("terra") ? "medium" : "low" },
-      max_output_tokens: 1800,
-      instructions: [
+      thinkingLevel: model === "gemini-4-hydrogen" ? "medium" : "low",
+      maxOutputTokens: 1800,
+      timeoutMs: 55_000,
+      systemInstruction: [
         "You are Expedition OS, a cautious expert cycling and bikepacking route analyst.",
         "Use only the supplied route facts and mapped OpenStreetMap candidates.",
         "For place questions, name useful supplied candidates, state their route distance and off-route distance, and return their exact IDs in recommendedPlaceIds.",
@@ -258,34 +255,25 @@ export async function POST(request: NextRequest) {
         riderReadinessEvidence: readinessEvidence,
         unavailableContext: [...(readinessEvidence ? [] : ["rider training history"]), "live weather", "road or trail access", "current business status", "prices and stock"],
       }),
-      text: {
-        verbosity: "low",
-        format: {
-          type: "json_schema",
-          name: "expedition_route_analysis",
-          description: "A grounded cycling route assessment or route-place answer.",
-          strict: true,
-          schema: analysisSchema,
-        },
-      },
+      schema: analysisSchema,
     });
 
-    const analysis = JSON.parse(response.output_text) as RouteAnalysis;
+    const analysis = JSON.parse(outputText) as RouteAnalysis;
     const candidateMap = new Map(candidates.map((poi) => [poi.id, poi]));
     const places = analysis.recommendedPlaceIds.flatMap((id) => candidateMap.get(id) ?? []);
     return NextResponse.json({ analysis, places, model });
   } catch (error) {
-    if (error instanceof OpenAI.AuthenticationError) {
-      return NextResponse.json({ error: "The private OpenAI key was rejected. Replace it in .env.local." }, { status: 503 });
+    if (error instanceof GeminiApiError && (error.status === 401 || error.status === 403)) {
+      return NextResponse.json({ error: "The Gemini API key was rejected or lacks access. Check GEMINI_API_KEY and Google AI Studio billing." }, { status: 503 });
     }
-    if (error instanceof OpenAI.RateLimitError) {
-      return NextResponse.json({ error: "OpenAI is temporarily rate-limited or the project usage limit was reached." }, { status: 429 });
+    if (error instanceof GeminiApiError && error.status === 429) {
+      return NextResponse.json({ error: "Gemini is temporarily rate-limited or the project usage limit was reached." }, { status: 429 });
     }
     if (error instanceof SyntaxError) {
       return NextResponse.json({ error: "The route analysis returned an unreadable result. Please try again." }, { status: 502 });
     }
 
-    console.error("Route analysis failed", error instanceof Error ? error.message : "Unknown error");
+    console.error("Gemini route analysis failed", error instanceof Error ? error.message : "Unknown error");
     return NextResponse.json({ error: "Route analysis is temporarily unavailable." }, { status: 502 });
   }
 }

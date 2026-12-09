@@ -1,6 +1,6 @@
 # ExpeditionOS Later Builds
 
-This file records features that cannot be completed responsibly with the currently configured services. Features that can be built locally or with the existing OpenAI and OpenStreetMap integrations should be implemented now instead of being deferred here.
+This file records features that cannot be completed responsibly with the currently configured services. Features that can be built locally or with the existing Gemini and OpenStreetMap integrations should be implemented now instead of being deferred here.
 
 ## Already available without a paid places API
 
@@ -103,7 +103,7 @@ Still required before a public production launch:
 
 ## Hosted deployment
 
-**Use Vercel or another Next.js server host, not GitHub Pages.** ExpeditionOS has dynamic server routes for OpenAI, Google Places, map tiles, geocoding and route building, which cannot run on static GitHub Pages. A public GitHub repository can still remain the source of truth while Vercel deploys it to an `expeditionos` subdomain or custom `.io` domain. Add that exact URL to the Supabase Auth redirect allow-list.
+**Use Vercel or another Next.js server host, not GitHub Pages.** ExpeditionOS has dynamic server routes for Gemini, Google Places, map tiles, geocoding and route building, which cannot run on static GitHub Pages. A public GitHub repository can still remain the source of truth while Vercel deploys it to an `expeditionos` subdomain or custom `.io` domain. Add that exact URL to the Supabase Auth redirect allow-list.
 
 **Alpha status:** The production Vercel project is `expedition-os`, connected to `JonathanDevoyPCD/ExpeditionOS`, with the canonical alpha URL `https://expedition-os-mocha.vercel.app`. Keep that exact origin in Supabase Auth and as `SITE_URL`. Custom SMTP remains necessary for users outside the Supabase project team.
 
