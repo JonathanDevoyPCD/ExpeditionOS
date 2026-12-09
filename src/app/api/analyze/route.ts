@@ -263,9 +263,9 @@ export async function POST(request: NextRequest) {
         thinkingLevel: model === "gemini-4-hydrogen" ? "medium" : "low",
       });
     } catch (error) {
-      if (!(error instanceof GeminiApiError) || error.status !== 503 || model !== "gemini-4-hydrogen") throw error;
+      if (!(error instanceof GeminiApiError) || error.status < 500 || error.status >= 600 || model !== "gemini-4-hydrogen") throw error;
       model = "gemini-3.5-flash-lite";
-      console.warn("Gemini 4 Hydrogen unavailable for route analysis; retrying with Flash-Lite.");
+      console.warn(`Gemini 4 Hydrogen returned HTTP ${error.status} for route analysis; retrying with Flash-Lite.`);
       outputText = await generateGeminiJson({ ...requestOptions, model, thinkingLevel: "low" });
     }
 
