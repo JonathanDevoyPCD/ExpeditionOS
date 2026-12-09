@@ -86,10 +86,9 @@ export async function POST(request: NextRequest) {
     if (!prompt) return NextResponse.json({ error: "Describe the adventure you want to create." }, { status: 400 });
     if (!startLocation) return NextResponse.json({ error: "Enter the ride's starting place." }, { status: 400 });
 
-    const model = "gemini-4-hydrogen";
-    const outputText = await generateGeminiJson({
-      model,
-      thinkingLevel: "low",
+    let model = "gemini-4-hydrogen";
+    const requestOptions = {
+      thinkingLevel: "low" as const,
       maxOutputTokens: 1800,
       timeoutMs: 35_000,
       systemInstruction: [
@@ -102,7 +101,16 @@ export async function POST(request: NextRequest) {
       ].join(" "),
       input: JSON.stringify({ request: prompt, startLocation, requestedDays: body.days ?? null }),
       schema: blueprintSchema,
-    });
+    };
+    let outputText: string;
+    try {
+      outputText = await generateGeminiJson({ ...requestOptions, model });
+    } catch (error) {
+      if (!(error instanceof GeminiApiError) || error.status !== 503) throw error;
+      model = "gemini-3.5-flash-lite";
+      console.warn("Gemini 4 Hydrogen unavailable for route planning; retrying with Flash-Lite.");
+      outputText = await generateGeminiJson({ ...requestOptions, model });
+    }
 
     const blueprint = JSON.parse(outputText) as CopilotBlueprint;
     const anchors: RouteAnchor[] = [];
