@@ -54,13 +54,15 @@ npm run dev:3010
 
 Then open `http://localhost:3010`.
 
-Use `npm run typecheck`, `npm run lint`, and `npm run build` before shipping changes.
+Use `npm test`, `npm run typecheck`, `npm run lint`, and `npm run build` before shipping changes.
 
 ## Hosted alpha
 
 The production Vercel project is `expedition-os`, with the canonical alpha URL `https://expedition-os-mocha.vercel.app`.
 
 Set `SITE_URL` to that exact origin and add it to the Supabase Auth Site URL and redirect allow-list. The deployment health check is available at `/api/health`.
+
+Apply pending SQL migrations from `supabase/migrations` to the target Supabase project before deploying code that depends on them. This release requires the `adventures.route_segments` column for saved hybrid routes.
 
 ## Account and OTP setup
 
