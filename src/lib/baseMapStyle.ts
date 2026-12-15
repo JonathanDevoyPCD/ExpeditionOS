@@ -60,7 +60,7 @@ export function installAlternativeBaseLayers(map: MapLibreMap) {
     type: "raster",
     tiles: ["https://aerial.openstreetmap.org.za/layer/ngi-aerial/{z}/{x}/{y}.png"],
     tileSize: 256,
-    maxzoom: 15,
+    maxzoom: 20,
     bounds: NGI_BOUNDS,
     attribution: NGI_ATTRIBUTION,
   });

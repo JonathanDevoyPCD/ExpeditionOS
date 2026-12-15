@@ -2,6 +2,12 @@
 
 All notable changes to ExpeditionOS are documented here.
 
+## Unreleased
+
+### Changed
+
+- Request NGI aerial tiles at native zooms up to 20 for clearer close-up imagery. Image dates still depend on local NGI coverage.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
