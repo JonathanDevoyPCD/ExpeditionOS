@@ -45,6 +45,7 @@ export async function loadCloudAdventures(userId: string): Promise<AdventurePlan
     departureTime: row.departure_time?.slice(0, 5) ?? "07:00",
     route: row.route as unknown as AdventurePlan["route"],
     anchors: row.anchors as unknown as AdventurePlan["anchors"],
+    routeSegments: (row.route_segments ?? undefined) as unknown as AdventurePlan["routeSegments"],
     blueprint: (row.blueprint ?? undefined) as unknown as AdventurePlan["blueprint"],
     preferences: (row.preferences ?? undefined) as unknown as AdventurePlan["preferences"],
     visibility: row.visibility as AdventureVisibility,
@@ -68,6 +69,7 @@ export async function saveCloudAdventure(adventure: AdventurePlan, userId: strin
     departure_time: adventure.departureTime ?? "07:00",
     route: adventure.route as unknown as Json,
     anchors: adventure.anchors as unknown as Json,
+    route_segments: (adventure.routeSegments ?? null) as unknown as Json,
     blueprint: (adventure.blueprint ?? null) as unknown as Json,
     preferences: (adventure.preferences ?? null) as unknown as Json,
   };

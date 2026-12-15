@@ -12,7 +12,7 @@ The first working slice includes:
 - Server-side parsing of `The Summit Leg Breaker.gpx`.
 - Real route distance, ascent, descent, elevation, grade and duration metrics.
 - An interactive MapLibre route map with 2D and 3D terrain modes.
-- Switchable Default, Topographic, Terrain, Satellite and Global/globe views. OpenTopoMap is the immediate contour-map fallback; Google Roadmap, Terrain and Satellite activate through Map Tiles API when that service is enabled for the configured Cloud project.
+- Switchable Default, Topographic, Terrain, Satellite and Global/globe views. Topographic and Satellite use South Africa's NGI 1:50 000/1:250 000 topo sheets and aerial imagery, with a blend slider and Liberty basemap fallback outside NGI coverage. Terrain retains its Google/OpenTopoMap behavior; Global retains the Liberty globe view.
 - A linked elevation profile for inspecting points along the route.
 - Private server-side Gemini configuration through `.env.local`.
 - Live structured Gemini route analysis with feasibility, risks, preparation steps and explicit assumptions.
@@ -24,7 +24,7 @@ The first working slice includes:
 - A two-stage place loader: 20 popular Google places can appear in roughly the first response on Google basemaps, while the broader community OpenStreetMap layer continues loading and is merged without duplicate markers.
 - Place detail cards with mapped opening hours, contact details, official websites, property classifications and safe accommodation-search links when available.
 - On-demand Google Places verification for selected named places, including current open status, weekly hours, user rating counts, phone, website and Google Maps links.
-- Editable route anchors, cycling preferences and colour-coded day-stage previews.
+- Editable route anchors, cycling preferences, colour-coded day-stage previews and hybrid routes that combine Valhalla-routed and manually traced segments.
 - Route-aware OpenStreetMap lodging, food, fuel, grocery and service discovery.
 - Passwordless Supabase accounts with first name, last name, email, contact number and a saved OTP preference.
 - A private profile for address, travel documents, medical aid, allergies, blood type, doctor and emergency contacts.

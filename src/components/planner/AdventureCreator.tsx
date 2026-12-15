@@ -32,7 +32,8 @@ import { createAdventureId } from "@/lib/adventures";
 import { DAY_COLORS } from "@/components/planner/RouteBuilderMap";
 import GooglePlaceDetailsCard from "@/components/places/GooglePlaceDetailsCard";
 import { buildRouteStages } from "@/lib/routeStages";
-import type { AdventurePlan, AdventureVisibility, CopilotBlueprint, GeocodeResult, RouteAnchor, RoutePreferences } from "@/types/adventure";
+import { createAutomaticRouteSegments, splitRouteGeometry, synchronizeRouteSegments } from "@/lib/routeSegments.mjs";
+import type { AdventurePlan, AdventureVisibility, CopilotBlueprint, GeocodeResult, RouteAnchor, RoutePreferences, RouteSegment } from "@/types/adventure";
 import type { MapPlace, MapPlaceDataset, MapViewport } from "@/types/mapPlace";
 import { POI_CATEGORIES, type PoiCategory, type PoiDataset, type RoutePoi } from "@/types/poi";
 import type { RouteDataset } from "@/types/route";
@@ -94,6 +95,10 @@ export default function AdventureCreator({
   const [name, setName] = useState(initialAdventure?.name ?? "My new expedition");
   const [anchors, setAnchors] = useState<RouteAnchor[]>(initialAdventure?.anchors ?? []);
   const [route, setRoute] = useState<RouteDataset | null>(initialAdventure?.route ?? null);
+  const [routeSegments, setRouteSegments] = useState<RouteSegment[]>(initialAdventure?.routeSegments ?? []);
+  const [selectedRouteSegmentId, setSelectedRouteSegmentId] = useState<string | null>(initialAdventure?.routeSegments?.[0]?.id ?? null);
+  const [activeManualSegmentId, setActiveManualSegmentId] = useState<string | null>(null);
+  const [selectedManualVertex, setSelectedManualVertex] = useState<{ segmentId: string; index: number } | null>(null);
   const [blueprint, setBlueprint] = useState<CopilotBlueprint | null>(initialAdventure?.blueprint ?? null);
   const [preferences, setPreferences] = useState<RoutePreferences>(initialAdventure?.preferences ?? DEFAULT_PREFERENCES);
   const [days, setDays] = useState(initialAdventure?.days ?? initialAdventure?.blueprint?.days ?? 1);
@@ -117,6 +122,7 @@ export default function AdventureCreator({
   const [mapPlacesError, setMapPlacesError] = useState<string | null>(null);
   const [visibleCategories, setVisibleCategories] = useState<PoiCategory[]>([...POI_CATEGORIES]);
   const [selectedPlace, setSelectedPlace] = useState<MapPlace | null>(null);
+  const legacyConversionRequired = Boolean(route && anchors.length > 1 && routeSegments.length === 0);
   const dayPlan = useMemo(() => buildRouteStages(route, days, anchors, blueprint), [route, days, anchors, blueprint]);
   const dayRanges = dayPlan.stages;
   const routePlaces = useMemo(() => suggestedPlaces(poiDataset, route), [poiDataset, route]);
@@ -180,6 +186,10 @@ export default function AdventureCreator({
     setMode(nextMode);
     setAnchors([]);
     setRoute(null);
+    setRouteSegments([]);
+    setSelectedRouteSegmentId(null);
+    setActiveManualSegmentId(null);
+    setSelectedManualVertex(null);
     setBlueprint(null);
     setPoiDataset(null);
     setRouteNeedsRebuild(false);
@@ -206,7 +216,13 @@ export default function AdventureCreator({
   }
 
   function markAnchors(next: RouteAnchor[]) {
+    if (legacyConversionRequired) return;
     setAnchors(next);
+    const nextSegments = synchronizeRouteSegments(routeSegments, next);
+    setRouteSegments(nextSegments);
+    if (!nextSegments.some((segment) => segment.id === selectedRouteSegmentId)) {
+      setSelectedRouteSegmentId(nextSegments[0]?.id ?? null);
+    }
     setRouteNeedsRebuild(Boolean(route));
     setPoiDataset(null);
   }
@@ -244,8 +260,12 @@ export default function AdventureCreator({
     }
   }
 
-  const buildFromAnchors = useCallback(async () => {
+  const buildFromAnchors = useCallback(async (segmentsOverride?: RouteSegment[]) => {
     if (anchors.length < 2) return;
+    if (activeManualSegmentId) {
+      setError("Finish the manual trace before building the route.");
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -253,15 +273,26 @@ export default function AdventureCreator({
         ...anchor,
         kind: index === 0 ? "start" as const : index === anchors.length - 1 ? "finish" as const : anchor.kind === "overnight" ? "overnight" as const : "via" as const,
       }));
+      const segmentsToBuild = segmentsOverride ?? (routeSegments.length ? routeSegments : createAutomaticRouteSegments(normalized));
+      const requestSegments = segmentsToBuild.map(({ id, startAnchorId, endAnchorId, mode: segmentMode, points }) => ({
+        id,
+        startAnchorId,
+        endAnchorId,
+        mode: segmentMode,
+        ...(segmentMode === "manual" ? { points } : {}),
+      }));
       const response = await fetch("/api/route/build", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, anchors: normalized, preferences }),
+        body: JSON.stringify({ name, anchors: normalized, preferences, segments: requestSegments }),
       });
-      const result = (await response.json()) as { route?: RouteDataset; error?: string };
+      const result = (await response.json()) as { route?: RouteDataset; routeSegments?: RouteSegment[]; error?: string };
       if (!response.ok || !result.route) throw new Error(result.error ?? "The route could not be built.");
+      const builtSegments = result.routeSegments ?? splitRouteGeometry(result.route, normalized, "auto", result.route.source);
       setAnchors(normalized);
       setRoute(result.route);
+      setRouteSegments(builtSegments);
+      setSelectedRouteSegmentId(builtSegments[0]?.id ?? null);
       setRouteNeedsRebuild(false);
       void loadRoutePlaces(result.route, normalized);
     } catch (reason) {
@@ -269,7 +300,7 @@ export default function AdventureCreator({
     } finally {
       setLoading(false);
     }
-  }, [anchors, name, preferences]);
+  }, [activeManualSegmentId, anchors, name, preferences, routeSegments]);
 
   async function buildCopilotRoute() {
     setLoading(true);
@@ -289,6 +320,11 @@ export default function AdventureCreator({
       setDays(result.blueprint.days);
       setAnchors(result.anchors);
       setRoute(result.route);
+      const automaticSegments = splitRouteGeometry(result.route, result.anchors, "auto", result.route.source);
+      setRouteSegments(automaticSegments);
+      setSelectedRouteSegmentId(automaticSegments[0]?.id ?? null);
+      setActiveManualSegmentId(null);
+      setSelectedManualVertex(null);
       setRouteNeedsRebuild(false);
       void loadRoutePlaces(result.route, result.anchors);
     } catch (reason) {
@@ -298,8 +334,121 @@ export default function AdventureCreator({
     }
   }
 
+  function keepLegacyRouteGeometry() {
+    if (!route || !legacyConversionRequired) return;
+    const preserved = splitRouteGeometry(route, anchors, "manual", "Preserved legacy route geometry");
+    setRouteSegments(preserved);
+    setSelectedRouteSegmentId(preserved[0]?.id ?? null);
+    setRouteNeedsRebuild(false);
+  }
+
+  function rebuildLegacyRouteAutomatically() {
+    if (!route || !legacyConversionRequired) return;
+    const automatic = createAutomaticRouteSegments(anchors);
+    setRouteSegments(automatic);
+    setSelectedRouteSegmentId(automatic[0]?.id ?? null);
+    void buildFromAnchors(automatic);
+  }
+
+  function setRouteSegmentMode(segmentId: string, mode: RouteSegment["mode"]) {
+    const segment = routeSegments.find((item) => item.id === segmentId);
+    if (!segment || legacyConversionRequired) return;
+    const start = anchors.find((anchor) => anchor.id === segment.startAnchorId);
+    const end = anchors.find((anchor) => anchor.id === segment.endAnchorId);
+    if (!start || !end) return;
+    setRouteSegments((current) => current.map((item) => {
+      if (item.id !== segmentId) return item;
+      const points = mode === "manual" && item.points.length < 2
+        ? [{ lat: start.lat, lon: start.lon }, { lat: end.lat, lon: end.lon }]
+        : item.points;
+      return { ...item, mode, points };
+    }));
+    setSelectedRouteSegmentId(segmentId);
+    setActiveManualSegmentId(null);
+    setSelectedManualVertex(null);
+    setRouteNeedsRebuild(Boolean(route));
+  }
+
+  function startManualTrace(segmentId: string) {
+    const segment = routeSegments.find((item) => item.id === segmentId);
+    if (!segment || segment.mode !== "manual" || legacyConversionRequired) return;
+    const start = anchors.find((anchor) => anchor.id === segment.startAnchorId);
+    const end = anchors.find((anchor) => anchor.id === segment.endAnchorId);
+    if (!start || !end) return;
+    if (segment.points.length < 2) {
+      setRouteSegments((current) => current.map((item) => item.id === segmentId
+        ? { ...item, points: [{ lat: start.lat, lon: start.lon }, { lat: end.lat, lon: end.lon }] }
+        : item));
+    }
+    setSelectedRouteSegmentId(segmentId);
+    setSelectedManualVertex(null);
+    setActiveManualSegmentId((current) => current === segmentId ? null : segmentId);
+  }
+
+  function restartManualTrace(segmentId: string) {
+    const segment = routeSegments.find((item) => item.id === segmentId);
+    const start = anchors.find((anchor) => anchor.id === segment?.startAnchorId);
+    const end = anchors.find((anchor) => anchor.id === segment?.endAnchorId);
+    if (!segment || segment.mode !== "manual" || !start || !end || legacyConversionRequired) return;
+    setRouteSegments((current) => current.map((item) => item.id === segmentId
+      ? { ...item, points: [{ lat: start.lat, lon: start.lon }, { lat: end.lat, lon: end.lon }] }
+      : item));
+    setSelectedRouteSegmentId(segmentId);
+    setSelectedManualVertex(null);
+    setActiveManualSegmentId(segmentId);
+    setRouteNeedsRebuild(Boolean(route));
+  }
+
+  function addManualVertex(segmentId: string, lat: number, lon: number) {
+    const segment = routeSegments.find((item) => item.id === segmentId);
+    const start = anchors.find((anchor) => anchor.id === segment?.startAnchorId);
+    const end = anchors.find((anchor) => anchor.id === segment?.endAnchorId);
+    if (!segment || segment.mode !== "manual" || !start || !end) return;
+    if (Math.max(0, segment.points.length - 2) >= 500) {
+      setError("Manual segments support up to 500 traced points. Finish the trace or remove a point before continuing.");
+      return;
+    }
+    setRouteSegments((current) => current.map((item) => {
+      if (item.id !== segmentId) return item;
+      const base = item.points.length >= 2 ? item.points : [{ lat: start.lat, lon: start.lon }, { lat: end.lat, lon: end.lon }];
+      return { ...item, points: [...base.slice(0, -1), { lat, lon }, base.at(-1)!] };
+    }));
+    setSelectedRouteSegmentId(segmentId);
+    setSelectedManualVertex(null);
+    setRouteNeedsRebuild(Boolean(route));
+  }
+
+  function moveManualVertex(segmentId: string, vertexIndex: number, lat: number, lon: number) {
+    setRouteSegments((current) => current.map((segment) => {
+      if (segment.id !== segmentId) return segment;
+      const points = [...segment.points];
+      points[vertexIndex + 1] = { ...points[vertexIndex + 1], lat, lon };
+      return { ...segment, points };
+    }));
+    setRouteNeedsRebuild(Boolean(route));
+  }
+
+  function removeManualVertex(segmentId: string, vertexIndex: number) {
+    setRouteSegments((current) => current.map((segment) => {
+      if (segment.id !== segmentId || segment.points.length <= 2) return segment;
+      const points = segment.points.filter((_, index) => index !== vertexIndex + 1);
+      return { ...segment, points };
+    }));
+    setSelectedManualVertex(null);
+    setRouteNeedsRebuild(Boolean(route));
+  }
+
+  function undoManualVertex(segmentId: string) {
+    setRouteSegments((current) => current.map((segment) => {
+      if (segment.id !== segmentId || segment.points.length <= 2) return segment;
+      return { ...segment, points: [...segment.points.slice(0, -2), segment.points.at(-1)!] };
+    }));
+    setSelectedManualVertex(null);
+    setRouteNeedsRebuild(Boolean(route));
+  }
+
   function addSelectedPlace(kind: "via" | "overnight") {
-    if (!selectedPlace) return;
+    if (!selectedPlace || legacyConversionRequired) return;
     const anchor = { ...routeAnchor(selectedPlace.name, selectedPlace.lat, selectedPlace.lon, anchors.length), kind, day: kind === "overnight" ? Math.min(days, Math.max(1, anchors.filter((item) => item.kind === "overnight").length + 1)) : undefined };
     const finishIndex = anchors.findIndex((item) => item.kind === "finish");
     const next = [...anchors];
@@ -321,6 +470,7 @@ export default function AdventureCreator({
       days,
       route,
       anchors,
+      routeSegments: routeSegments.length ? routeSegments : undefined,
       blueprint: blueprint ?? undefined,
       preferences,
       visibility,
@@ -375,9 +525,52 @@ export default function AdventureCreator({
 
           <article className="glass-panel rounded-[24px] p-5">
             <div className="flex items-center justify-between"><div><h3 className="text-sm font-semibold text-white">Route anchors</h3><p className="mt-1 text-[9px] text-[#d0d6d6]/34">Drag markers or reorder them here</p></div><span className="rounded-full bg-[#86b9b0]/10 px-2.5 py-1 text-[9px] font-bold text-[#86b9b0]">{anchors.length}</span></div>
-            <div className="mt-4 max-h-64 space-y-2 overflow-y-auto">{anchors.map((anchor, index) => <div key={anchor.id} className="flex items-center gap-2 rounded-xl border border-white/[0.06] bg-[#041421]/36 p-2.5"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#86b9b0] text-[9px] font-bold text-[#041421]">{index + 1}</span><div className="min-w-0 flex-1"><p className="truncate text-[10px] font-semibold text-white">{anchor.name}</p><p className="mt-0.5 text-[8px] uppercase text-[#d0d6d6]/28">{anchor.kind ?? "via"}</p></div><button onClick={() => reorderAnchor(index, -1)} disabled={index === 0} className="grid size-7 place-items-center rounded-lg text-[#d0d6d6]/35 disabled:opacity-20"><ArrowUp className="size-3" /></button><button onClick={() => reorderAnchor(index, 1)} disabled={index === anchors.length - 1} className="grid size-7 place-items-center rounded-lg text-[#d0d6d6]/35 disabled:opacity-20"><ArrowDown className="size-3" /></button><button onClick={() => markAnchors(anchors.filter((item) => item.id !== anchor.id))} className="grid size-7 place-items-center rounded-lg text-[#d0d6d6]/28 hover:text-rose-200"><Trash2 className="size-3" /></button></div>)}</div>
-            {mode === "manual" && <button onClick={buildFromAnchors} disabled={loading || anchors.length < 2} className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#86b9b0] text-xs font-bold text-[#041421] disabled:opacity-35">{loading ? <LoaderCircle className="size-4 animate-spin" /> : <Bike className="size-4" />}{loading ? "Finding cycleable roads…" : route ? "Rebuild cycling route" : "Build cycling route"}</button>}
-            {mode === "copilot" && routeNeedsRebuild && <button onClick={buildFromAnchors} disabled={loading || anchors.length < 2} className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#86b9b0] text-xs font-bold text-[#041421]"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /> Apply edits and reroute</button>}
+            <div className="mt-4 max-h-64 space-y-2 overflow-y-auto">{anchors.map((anchor, index) => <div key={anchor.id} className="flex items-center gap-2 rounded-xl border border-white/[0.06] bg-[#041421]/36 p-2.5"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#86b9b0] text-[9px] font-bold text-[#041421]">{index + 1}</span><div className="min-w-0 flex-1"><p className="truncate text-[10px] font-semibold text-white">{anchor.name}</p><p className="mt-0.5 text-[8px] uppercase text-[#d0d6d6]/28">{anchor.kind ?? "via"}</p></div><button onClick={() => reorderAnchor(index, -1)} disabled={legacyConversionRequired || index === 0} className="grid size-7 place-items-center rounded-lg text-[#d0d6d6]/35 disabled:opacity-20"><ArrowUp className="size-3" /></button><button onClick={() => reorderAnchor(index, 1)} disabled={legacyConversionRequired || index === anchors.length - 1} className="grid size-7 place-items-center rounded-lg text-[#d0d6d6]/35 disabled:opacity-20"><ArrowDown className="size-3" /></button><button onClick={() => markAnchors(anchors.filter((item) => item.id !== anchor.id))} disabled={legacyConversionRequired} className="grid size-7 place-items-center rounded-lg text-[#d0d6d6]/28 hover:text-rose-200 disabled:opacity-20"><Trash2 className="size-3" /></button></div>)}</div>
+            {legacyConversionRequired && <div className="mt-4 rounded-xl border border-amber-200/15 bg-amber-200/[0.05] p-3">
+              <p className="text-[10px] font-semibold text-amber-50/75">This saved route has no segment history.</p>
+              <p className="mt-1 text-[9px] leading-4 text-amber-50/45">Choose how to handle its existing line before editing. The route stays unchanged until a successful rebuild.</p>
+              <div className="mt-3 grid gap-2">
+                <button onClick={keepLegacyRouteGeometry} className="rounded-lg border border-amber-100/15 px-3 py-2 text-[9px] font-semibold text-amber-50/70">Keep current geometry as manual sections</button>
+                <button onClick={rebuildLegacyRouteAutomatically} disabled={loading} className="rounded-lg bg-[#86b9b0] px-3 py-2 text-[9px] font-bold text-[#041421] disabled:opacity-40">{loading ? "Rebuilding…" : "Rebuild all sections automatically"}</button>
+              </div>
+            </div>}
+            {!legacyConversionRequired && routeSegments.length > 0 && <div className="mt-4 rounded-xl border border-white/[0.07] bg-[#041421]/30 p-3">
+              <div className="flex items-center justify-between"><p className="text-[10px] font-semibold text-white">Route segments</p><span className="text-[8px] text-[#d0d6d6]/35">Auto or manual</span></div>
+              <p className="mt-1 text-[8px] leading-4 text-[#d0d6d6]/35">Each section follows the anchor order. Choose Manual to trace a trail between its endpoints.</p>
+              <div className="mt-3 max-h-72 space-y-2 overflow-y-auto">
+                {routeSegments.map((segment, index) => {
+                  const start = anchors.find((anchor) => anchor.id === segment.startAnchorId);
+                  const end = anchors.find((anchor) => anchor.id === segment.endAnchorId);
+                  if (!start || !end) return null;
+                  const selected = segment.id === selectedRouteSegmentId;
+                  const manualPointCount = Math.max(0, segment.points.length - 2);
+                  const selectedVertex = selectedManualVertex?.segmentId === segment.id;
+                  return <article key={segment.id} className={`rounded-lg border p-2.5 ${selected ? "border-[#86b9b0]/25 bg-[#86b9b0]/[0.04]" : "border-white/[0.05] bg-[#041421]/25"}`}>
+                    <div className="flex items-start gap-2">
+                      <button onClick={() => setSelectedRouteSegmentId(segment.id)} className="min-w-0 flex-1 text-left">
+                        <span className="block text-[8px] font-bold uppercase tracking-wider text-[#86b9b0]/55">Segment {index + 1}</span>
+                        <span className="mt-1 block truncate text-[9px] font-semibold text-white">{start.name} → {end.name}</span>
+                      </button>
+                      <div className="flex shrink-0 rounded-md border border-white/[0.07] p-0.5">
+                        {(["auto", "manual"] as const).map((segmentMode) => <button key={segmentMode} onClick={() => setRouteSegmentMode(segment.id, segmentMode)} className={`rounded px-2 py-1 text-[8px] font-bold capitalize ${segment.mode === segmentMode ? "bg-[#86b9b0] text-[#041421]" : "text-[#d0d6d6]/40"}`}>{segmentMode}</button>)}
+                      </div>
+                    </div>
+                    {segment.mode === "manual" && <div className="mt-2 border-t border-white/[0.06] pt-2">
+                      <p className="text-[8px] text-[#d0d6d6]/40">{manualPointCount} traced point{manualPointCount === 1 ? "" : "s"} · estimated time at 15 km/h</p>
+                      {segment.points.length > 102 && <p className="mt-1 text-[8px] text-amber-100/55">This saved line has many points; redraw it to edit individual handles.</p>}
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {segment.points.length > 102 && <button onClick={() => restartManualTrace(segment.id)} className="rounded-md border border-amber-100/15 px-2 py-1.5 text-[8px] font-semibold text-amber-50/65">Redraw section</button>}
+                        <button onClick={() => startManualTrace(segment.id)} className={`rounded-md px-2 py-1.5 text-[8px] font-bold ${activeManualSegmentId === segment.id ? "bg-amber-200 text-[#041421]" : "border border-[#86b9b0]/20 text-[#86b9b0]"}`}>{activeManualSegmentId === segment.id ? "Finish trace" : "Draw / edit"}</button>
+                        <button onClick={() => undoManualVertex(segment.id)} disabled={manualPointCount === 0} className="rounded-md border border-white/[0.08] px-2 py-1.5 text-[8px] text-[#d0d6d6]/60 disabled:opacity-25">Undo last</button>
+                        <button onClick={() => selectedVertex && removeManualVertex(segment.id, selectedManualVertex.index)} disabled={!selectedVertex} className="rounded-md border border-white/[0.08] px-2 py-1.5 text-[8px] text-[#d0d6d6]/60 disabled:opacity-25">Remove selected</button>
+                      </div>
+                    </div>}
+                  </article>;
+                })}
+              </div>
+            </div>}
+            {mode === "manual" && <button onClick={() => void buildFromAnchors()} disabled={loading || anchors.length < 2 || legacyConversionRequired || Boolean(activeManualSegmentId)} className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#86b9b0] text-xs font-bold text-[#041421] disabled:opacity-35">{loading ? <LoaderCircle className="size-4 animate-spin" /> : <Bike className="size-4" />}{loading ? "Building route…" : route ? "Rebuild route" : "Build route"}</button>}
+            {mode === "copilot" && routeNeedsRebuild && <button onClick={() => void buildFromAnchors()} disabled={loading || anchors.length < 2 || legacyConversionRequired || Boolean(activeManualSegmentId)} className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#86b9b0] text-xs font-bold text-[#041421] disabled:opacity-35"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /> Apply edits and rebuild</button>}
             {initialAdventure?.source === "gpx" && <p className="mt-3 text-[9px] leading-4 text-amber-100/45">Rebuilding replaces the imported GPX track with a new road-routed line through these anchors. The original GPX file is not changed.</p>}
           </article>
           {error && <div className="rounded-2xl border border-amber-200/15 bg-amber-200/[0.05] p-4 text-[11px] leading-5 text-amber-50/70">{error}</div>}
@@ -385,7 +578,29 @@ export default function AdventureCreator({
 
         <section className="overflow-hidden rounded-[26px] border border-white/[0.08] bg-[#042630]/62">
           <div className="relative min-h-[620px]">
-            <RouteBuilderMap anchors={anchors} route={route} dayRanges={dayRanges} places={mapPlaces?.items ?? []} visibleCategories={visibleCategories} selectedPlaceId={selectedPlace?.id ?? null} onMapClick={(lat, lon) => { if (mode === "manual") addAnchor(lat, lon); }} onMoveAnchor={moveAnchor} onViewportChange={setViewport} onSelectPlace={setSelectedPlace} onGoogleBaseMapChange={setGoogleBaseMapActive} baseLayersOpen={activeMapPanel === "layers"} onBaseLayersOpenChange={(open) => setActiveMapPanel(open ? "layers" : null)} />
+            <RouteBuilderMap
+              anchors={anchors}
+              route={route}
+              routeSegments={routeSegments}
+              selectedRouteSegmentId={selectedRouteSegmentId}
+              selectedManualVertex={selectedManualVertex}
+              activeManualSegmentId={activeManualSegmentId}
+              editingDisabled={legacyConversionRequired}
+              dayRanges={dayRanges}
+              places={mapPlaces?.items ?? []}
+              visibleCategories={visibleCategories}
+              selectedPlaceId={selectedPlace?.id ?? null}
+              onMapClick={(lat, lon) => { if (mode === "manual" && !legacyConversionRequired) addAnchor(lat, lon); }}
+              onMoveAnchor={moveAnchor}
+              onAddManualVertex={addManualVertex}
+              onMoveManualVertex={moveManualVertex}
+              onSelectManualVertex={(segmentId, index) => setSelectedManualVertex({ segmentId, index })}
+              onViewportChange={setViewport}
+              onSelectPlace={setSelectedPlace}
+              onGoogleBaseMapChange={setGoogleBaseMapActive}
+              baseLayersOpen={activeMapPanel === "layers"}
+              onBaseLayersOpenChange={(open) => setActiveMapPanel(open ? "layers" : null)}
+            />
             <div className="absolute left-4 top-4 z-30">
               <button onClick={() => setActiveMapPanel((current) => current === "places" ? null : "places")} aria-expanded={activeMapPanel === "places"} className="flex h-10 items-center gap-2 rounded-xl border border-white/[0.1] bg-[#041421]/92 px-3 text-[9px] font-semibold text-white shadow-xl backdrop-blur-xl">
                 <Layers3 className="size-3.5 text-[#86b9b0]" /> Places <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[8px] text-[#d0d6d6]/55">{mapPlaces?.items.length ?? 0}</span>{mapPlacesLoading && <LoaderCircle className="size-3 animate-spin text-[#86b9b0]" />}
@@ -397,6 +612,12 @@ export default function AdventureCreator({
                 {mapPlacesError && <p className="mt-2 text-[9px] text-amber-100/55">{mapPlacesError}</p>}
               </div>}
             </div>
+
+            {activeManualSegmentId && <div className="absolute bottom-4 right-4 z-30 max-w-[min(360px,calc(100%-2rem))] rounded-2xl border border-amber-100/20 bg-[#041421]/95 p-3 shadow-xl backdrop-blur-xl">
+              <p className="text-[10px] font-semibold text-amber-50">Manual trace active</p>
+              <p className="mt-1 text-[9px] leading-4 text-[#d0d6d6]/55">Click along the trail to add route points. Drag the orange handles to adjust them.</p>
+              <button onClick={() => setActiveManualSegmentId(null)} className="mt-2 rounded-lg bg-amber-200 px-3 py-1.5 text-[9px] font-bold text-[#041421]">Finish trace</button>
+            </div>}
 
             {selectedPlace && <article className="absolute bottom-4 left-4 z-10 w-[min(360px,calc(100%-2rem))] rounded-2xl border border-white/[0.1] bg-[#041421]/94 p-4 shadow-2xl backdrop-blur-xl">
               <div className="flex items-start gap-3"><span className="mt-0.5 size-3 shrink-0 rounded-full" style={{ background: PLACE_COLORS[selectedPlace.category] }} /><div className="min-w-0 flex-1"><p className="text-sm font-semibold text-white">{selectedPlace.name}</p><p className="mt-1 text-[9px] uppercase tracking-wider text-[#86b9b0]/65">{PLACE_LABELS[selectedPlace.category]} · {selectedPlace.subcategory.replaceAll("_", " ")}</p></div><button onClick={() => setSelectedPlace(null)} className="text-[10px] text-[#d0d6d6]/35">Close</button></div>

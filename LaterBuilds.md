@@ -52,9 +52,9 @@ The legacy Directions and Distance Matrix APIs are not priorities because Routes
 
 ## Topographic source roadmap
 
-The current Topographic layer uses OpenTopoMap, a worldwide contour and relief map built from OpenStreetMap and elevation data. It is a stronger expedition-planning fallback than the standard street tiles, but it is not an official South African survey sheet.
+**Implemented:** The Topographic and Satellite choices now use South Africa's CD:NGI 1:50 000 and 1:250 000 topo sheets and NGI aerial tiles. A blend control overlays aerial imagery on the topo sheets, while Liberty remains visible outside NGI coverage. The user reports that NGI has approved digital viewing; this integration is for on-screen maps only and does not add printing, bulk downloading or offline tile storage.
 
-South Africa's CD:NGI produces the official 1:50 000 national topographic series with 20 metre contours. Before adding those sheets as an in-app layer, confirm a stable WMTS/WMS or raster-tile endpoint, licensing, update metadata and reprojection strategy through the CD:NGI Geoportal. Until then, do not silently label a generic global contour layer as the official South African topographic map.
+**Still needs field validation:** The source tiles are reprojected to Web Mercator and the topographic endpoint uses a same-origin proxy with TMS row conversion. Tile availability and address conversion have been checked, but alignment against at least 12 known control points across three regions has not yet been certified. Do not describe the layers as precisely aligned until that check is complete. Terrain continues to use its existing Google/OpenTopoMap behavior, and Global remains the Liberty globe view.
 
 ## Place loading performance
 

@@ -6,7 +6,7 @@ import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import BaseLayerPicker from "@/components/map/BaseLayerPicker";
 import { applyBaseMapLayer, BASE_MAP_STYLE, installAlternativeBaseLayers, isGoogleBaseLayer } from "@/lib/baseMapStyle";
-import type { RouteAnchor } from "@/types/adventure";
+import type { RouteAnchor, RouteSegment } from "@/types/adventure";
 import type { BaseMapLayer, MapLayerAvailability } from "@/types/baseMap";
 import type { MapPlace, MapViewport } from "@/types/mapPlace";
 import type { PoiCategory } from "@/types/poi";
@@ -58,15 +58,43 @@ function placeData(places: MapPlace[], visibleCategories: PoiCategory[]) {
   };
 }
 
+function selectedManualSegmentData(segments: RouteSegment[], selectedSegmentId: string | null, anchors: RouteAnchor[]) {
+  const segment = segments.find((item) => item.id === selectedSegmentId && item.mode === "manual");
+  if (!segment) return { type: "FeatureCollection" as const, features: [] };
+  const points = segment.points.length >= 2
+    ? segment.points
+    : [
+      anchors.find((anchor) => anchor.id === segment.startAnchorId),
+      anchors.find((anchor) => anchor.id === segment.endAnchorId),
+    ].filter((anchor): anchor is RouteAnchor => Boolean(anchor));
+  if (points.length < 2) return { type: "FeatureCollection" as const, features: [] };
+  return {
+    type: "FeatureCollection" as const,
+    features: [{
+      type: "Feature" as const,
+      properties: { id: segment.id },
+      geometry: { type: "LineString" as const, coordinates: points.map((point) => [point.lon, point.lat]) },
+    }],
+  };
+}
+
 export default function RouteBuilderMap({
   anchors,
   route,
+  routeSegments,
+  selectedRouteSegmentId,
+  selectedManualVertex,
+  activeManualSegmentId,
+  editingDisabled,
   dayRanges,
   places,
   visibleCategories,
   selectedPlaceId,
   onMapClick,
   onMoveAnchor,
+  onAddManualVertex,
+  onMoveManualVertex,
+  onSelectManualVertex,
   onViewportChange,
   onSelectPlace,
   onGoogleBaseMapChange,
@@ -75,12 +103,20 @@ export default function RouteBuilderMap({
 }: {
   anchors: RouteAnchor[];
   route: RouteDataset | null;
+  routeSegments: RouteSegment[];
+  selectedRouteSegmentId: string | null;
+  selectedManualVertex: { segmentId: string; index: number } | null;
+  activeManualSegmentId: string | null;
+  editingDisabled: boolean;
   dayRanges: DayRange[];
   places: MapPlace[];
   visibleCategories: PoiCategory[];
   selectedPlaceId: string | null;
   onMapClick: (lat: number, lon: number) => void;
   onMoveAnchor: (id: string, lat: number, lon: number) => void;
+  onAddManualVertex: (segmentId: string, lat: number, lon: number) => void;
+  onMoveManualVertex: (segmentId: string, index: number, lat: number, lon: number) => void;
+  onSelectManualVertex: (segmentId: string, index: number) => void;
   onViewportChange: (viewport: MapViewport) => void;
   onSelectPlace: (place: MapPlace | null) => void;
   onGoogleBaseMapChange?: (active: boolean) => void;
@@ -89,16 +125,22 @@ export default function RouteBuilderMap({
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
-  const callbacksRef = useRef({ onMapClick, onMoveAnchor, onViewportChange, onSelectPlace });
+  const callbacksRef = useRef({ onMapClick, onMoveAnchor, onAddManualVertex, onMoveManualVertex, onSelectManualVertex, onViewportChange, onSelectPlace });
   const placesRef = useRef(places);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const interactionRef = useRef({ activeManualSegmentId, editingDisabled });
   const [baseLayer, setBaseLayer] = useState<BaseMapLayer>("default");
+  const [baseLayerBlend, setBaseLayerBlend] = useState(0);
   const [googleTilesAvailable, setGoogleTilesAvailable] = useState(false);
 
   useEffect(() => {
-    callbacksRef.current = { onMapClick, onMoveAnchor, onViewportChange, onSelectPlace };
+    callbacksRef.current = { onMapClick, onMoveAnchor, onAddManualVertex, onMoveManualVertex, onSelectManualVertex, onViewportChange, onSelectPlace };
     placesRef.current = places;
-  }, [onMapClick, onMoveAnchor, onViewportChange, onSelectPlace, places]);
+  }, [onMapClick, onMoveAnchor, onAddManualVertex, onMoveManualVertex, onSelectManualVertex, onViewportChange, onSelectPlace, places]);
+
+  useEffect(() => {
+    interactionRef.current = { activeManualSegmentId, editingDisabled };
+  }, [activeManualSegmentId, editingDisabled]);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -137,6 +179,14 @@ export default function RouteBuilderMap({
           "line-color": ["match", ["get", "day"], 1, DAY_COLORS[0], 2, DAY_COLORS[1], 3, DAY_COLORS[2], 4, DAY_COLORS[3], 5, DAY_COLORS[4], 6, DAY_COLORS[5], 7, DAY_COLORS[6], DAY_COLORS[0]],
           "line-width": 5,
         },
+      });
+      map.addSource("manual-segment-preview", { type: "geojson", data: selectedManualSegmentData([], null, []) });
+      map.addLayer({
+        id: "manual-segment-preview-line",
+        type: "line",
+        source: "manual-segment-preview",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#f2b766", "line-width": 5, "line-dasharray": [2, 1.4], "line-opacity": 0.95 },
       });
       map.addSource("explore-places", { type: "geojson", data: placeData([], []), cluster: true, clusterRadius: 44, clusterMaxZoom: 14 });
       map.addLayer({
@@ -183,7 +233,9 @@ export default function RouteBuilderMap({
     map.on("click", (event) => {
       if (map.queryRenderedFeatures(event.point, { layers: ["explore-place-points", "explore-place-clusters"] }).length) return;
       callbacksRef.current.onSelectPlace(null);
-      callbacksRef.current.onMapClick(event.lngLat.lat, event.lngLat.lng);
+      const interaction = interactionRef.current;
+      if (interaction.activeManualSegmentId) callbacksRef.current.onAddManualVertex(interaction.activeManualSegmentId, event.lngLat.lat, event.lngLat.lng);
+      else if (!interaction.editingDisabled) callbacksRef.current.onMapClick(event.lngLat.lat, event.lngLat.lng);
     });
     for (const layer of ["explore-place-points", "explore-place-clusters"]) {
       map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
@@ -208,10 +260,10 @@ export default function RouteBuilderMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const update = () => applyBaseMapLayer(map, baseLayer, googleTilesAvailable);
+    const update = () => applyBaseMapLayer(map, baseLayer, googleTilesAvailable, baseLayerBlend);
     if (map.isStyleLoaded()) update(); else map.once("load", update);
     onGoogleBaseMapChange?.(isGoogleBaseLayer(baseLayer, googleTilesAvailable));
-  }, [baseLayer, googleTilesAvailable, onGoogleBaseMapChange]);
+  }, [baseLayer, baseLayerBlend, googleTilesAvailable, onGoogleBaseMapChange]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -244,19 +296,65 @@ export default function RouteBuilderMap({
     const map = mapRef.current;
     if (!map) return;
     markersRef.current.forEach((marker) => marker.remove());
-    markersRef.current = anchors.map((anchor, index) => {
+    const anchorMarkers = anchors.map((anchor, index) => {
       const element = document.createElement("button");
       element.className = "builder-anchor-marker";
       element.textContent = String(index + 1);
       element.title = `${anchor.name} · drag to adjust`;
-      const marker = new maplibregl.Marker({ element, anchor: "center", draggable: true }).setLngLat([anchor.lon, anchor.lat]).addTo(map);
+      const marker = new maplibregl.Marker({ element, anchor: "center", draggable: !editingDisabled && !activeManualSegmentId }).setLngLat([anchor.lon, anchor.lat]).addTo(map);
       marker.on("dragend", () => {
+        if (editingDisabled) return;
         const coordinate = marker.getLngLat();
         callbacksRef.current.onMoveAnchor(anchor.id, coordinate.lat, coordinate.lng);
       });
       return marker;
     });
-  }, [anchors]);
+    const selectedSegment = routeSegments.find((segment) => segment.id === selectedRouteSegmentId && segment.mode === "manual");
+    const manualMarkers = selectedSegment && selectedSegment.points.length <= 102
+      ? selectedSegment.points.slice(1, -1).map((point, index) => {
+        const element = document.createElement("button");
+        const selected = selectedManualVertex?.segmentId === selectedSegment.id && selectedManualVertex.index === index;
+        element.className = `builder-route-vertex-marker${selected ? " builder-route-vertex-marker--selected" : ""}`;
+        element.title = `Manual route point ${index + 1} · drag to adjust`;
+        element.setAttribute("aria-label", element.title);
+        element.addEventListener("click", () => callbacksRef.current.onSelectManualVertex(selectedSegment.id, index));
+        const marker = new maplibregl.Marker({ element, anchor: "center", draggable: true }).setLngLat([point.lon, point.lat]).addTo(map);
+        marker.on("dragend", () => {
+          const coordinate = marker.getLngLat();
+          callbacksRef.current.onMoveManualVertex(selectedSegment.id, index, coordinate.lat, coordinate.lng);
+        });
+        return marker;
+      })
+      : [];
+    markersRef.current = [...anchorMarkers, ...manualMarkers];
+  }, [activeManualSegmentId, anchors, editingDisabled, routeSegments, selectedManualVertex, selectedRouteSegmentId]);
 
-  return <div className="relative h-full min-h-[620px] w-full"><div ref={containerRef} className="h-full min-h-[620px] w-full" aria-label="Editable cycling route and place discovery map" /><BaseLayerPicker active={baseLayer} googleAvailable={googleTilesAvailable} open={baseLayersOpen} onOpenChange={onBaseLayersOpenChange} onChange={setBaseLayer} /></div>;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const update = () => {
+      const source = map.getSource("manual-segment-preview") as GeoJSONSource | undefined;
+      source?.setData(selectedManualSegmentData(routeSegments, selectedRouteSegmentId, anchors));
+    };
+    if (map.isStyleLoaded()) update(); else map.once("load", update);
+  }, [anchors, routeSegments, selectedRouteSegmentId]);
+
+  useEffect(() => {
+    const canvas = mapRef.current?.getCanvas();
+    if (canvas) canvas.style.cursor = activeManualSegmentId ? "crosshair" : "";
+  }, [activeManualSegmentId]);
+
+  function changeBaseLayer(layer: BaseMapLayer) {
+    setBaseLayer(layer);
+    if (layer === "topographic") setBaseLayerBlend(0);
+    if (layer === "satellite") setBaseLayerBlend(100);
+  }
+
+  function changeBaseLayerBlend(blend: number) {
+    setBaseLayerBlend(blend);
+    if (blend === 0) setBaseLayer("topographic");
+    if (blend === 100) setBaseLayer("satellite");
+  }
+
+  return <div className="relative h-full min-h-[620px] w-full"><div ref={containerRef} className="h-full min-h-[620px] w-full" aria-label="Editable cycling route and place discovery map" /><BaseLayerPicker active={baseLayer} blend={baseLayerBlend} onBlendChange={changeBaseLayerBlend} open={baseLayersOpen} onOpenChange={onBaseLayersOpenChange} onChange={changeBaseLayer} /></div>;
 }

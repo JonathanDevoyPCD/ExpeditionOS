@@ -20,11 +20,11 @@ Implemented locally:
 - sampled route elevation through Open-Meteo;
 - Gemini 4 Hydrogen typed adventure blueprints with geocoded towns and overnight areas;
 - a pre-route OpenStreetMap discovery map with clustered, independently toggleable lodging, food, fuel, grocery, shopping, water, service and highlight layers;
-- Default, worldwide topographic, terrain, satellite and globe basemap modes with Google Map Tiles activation and OpenTopoMap fallback;
+- Default, South African NGI topographic/aerial, terrain, satellite and globe basemap modes. NGI topo is displayed in Topographic and overlaid with a user-controlled opacity blend in Satellite; Liberty remains the out-of-coverage fallback. Terrain keeps its Google/OpenTopoMap behavior and Global uses Liberty globe projection;
 - staged place discovery that renders a fast popular-place result set before broader community coverage completes;
 - mapped place details including contributor-supplied hours, contact details, websites and clearly labelled lodging classifications;
 - on-demand Google Places matching for selected named places with attributed ratings, current open status, weekly hours and official links;
-- draggable and reorderable anchors, road/bike/hill preferences and visual multi-day route segments;
+- draggable and reorderable anchors, road/bike/hill preferences, visual multi-day route segments, and routes composed of Valhalla-routed or manually traced sections;
 - real OpenStreetMap lodging, food, fuel, grocery, water and service candidates around the final route;
 - passwordless Supabase accounts and full private rider profiles;
 - per-user cloud route libraries with browser-route migration;

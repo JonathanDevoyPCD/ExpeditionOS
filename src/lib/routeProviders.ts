@@ -1,6 +1,7 @@
 import "server-only";
 import { createRouteDataset, decodePolyline6 } from "@/lib/routeBuilder";
-import type { GeocodeResult, RouteAnchor, RoutePreferences } from "@/types/adventure";
+import { composeSegmentCoordinates, splitRouteGeometry } from "@/lib/routeSegments.mjs";
+import type { GeocodeResult, RouteAnchor, RoutePreferences, RouteSegment, RouteSegmentInput } from "@/types/adventure";
 import type { RouteDataset } from "@/types/route";
 
 const NOMINATIM_URL = process.env.NOMINATIM_URL ?? "https://nominatim.openstreetmap.org";
@@ -73,7 +74,7 @@ function sampleIndices(length: number, maximum = 100) {
   return Array.from({ length: maximum }, (_, index) => Math.round(index * step));
 }
 
-async function addElevations(coordinates: Array<{ lat: number; lon: number }>) {
+async function addElevations(coordinates: Array<{ lat: number; lon: number }>, required = false) {
   const indices = sampleIndices(coordinates.length);
   const sampled = indices.map((index) => coordinates[index]);
   const url = new URL("https://api.open-meteo.com/v1/elevation");
@@ -84,7 +85,10 @@ async function addElevations(coordinates: Array<{ lat: number; lon: number }>) {
     const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
     if (!response.ok) throw new Error(`Elevation service returned ${response.status}.`);
     const data = (await response.json()) as { elevation?: number[] };
-    if (!data.elevation || data.elevation.length !== indices.length) return coordinates;
+    if (!data.elevation || data.elevation.length !== indices.length) {
+      if (required) throw new Error("Elevation service returned an incomplete sample for the manually traced route.");
+      return coordinates;
+    }
 
     const result = coordinates.map((point) => ({ ...point, elevationM: 0 }));
     indices.forEach((coordinateIndex, sampleIndex) => {
@@ -102,6 +106,7 @@ async function addElevations(coordinates: Array<{ lat: number; lon: number }>) {
     }
     return result;
   } catch (error) {
+    if (required) throw new Error("Elevation sampling is unavailable for the manually traced route.");
     console.warn("Route elevation enrichment failed", error instanceof Error ? error.message : "Unknown error");
     return coordinates;
   }
@@ -176,4 +181,88 @@ export async function buildBicycleRoute(
     coordinates,
     estimatedMovingMinutes: totalTimeSeconds ? Math.round(totalTimeSeconds / 60) : undefined,
   });
+}
+
+export async function buildHybridBicycleRoute(
+  anchors: RouteAnchor[],
+  name: string,
+  source: string,
+  preferences: RoutePreferences = { bicycleType: "Hybrid", hillPreference: "balanced", roadPreference: "balanced" },
+  segments: RouteSegmentInput[],
+): Promise<{ route: RouteDataset; routeSegments: RouteSegment[] }> {
+  if (segments.length !== anchors.length - 1) {
+    throw new Error("Every adjacent pair of route anchors needs one route segment.");
+  }
+  for (const [index, segment] of segments.entries()) {
+    if (segment.startAnchorId !== anchors[index].id || segment.endAnchorId !== anchors[index + 1].id) {
+      throw new Error("Route segments must follow the current anchor order.");
+    }
+  }
+
+  if (segments.every((segment) => segment.mode === "auto")) {
+    const route = await buildBicycleRoute(anchors, name, source, preferences);
+    return {
+      route,
+      routeSegments: splitRouteGeometry(route, anchors, "auto", route.source),
+    };
+  }
+
+  const routeSegments: RouteSegment[] = [];
+  let totalMovingMinutes = 0;
+  for (const [index, segment] of segments.entries()) {
+    const start = anchors[index];
+    const end = anchors[index + 1];
+    let segmentRoute: RouteDataset;
+    let segmentSource: string;
+
+    if (segment.mode === "auto") {
+      segmentRoute = await buildBicycleRoute(
+        [start, end],
+        `${start.name} to ${end.name}`,
+        "OpenStreetMap routing via Valhalla · elevation via Open-Meteo",
+        preferences,
+      );
+      segmentSource = segmentRoute.source;
+    } else {
+      const points = segment.points ?? [];
+      if (points.length < 3) {
+        throw new Error(`Add at least one traced point between ${start.name} and ${end.name} before building this manual segment.`);
+      }
+      const coordinates = await addElevations([
+        { lat: start.lat, lon: start.lon },
+        ...points.slice(1, -1).map((point) => ({ lat: point.lat, lon: point.lon })),
+        { lat: end.lat, lon: end.lon },
+      ], true);
+      segmentRoute = createRouteDataset({
+        id: segment.id,
+        name: `${start.name} to ${end.name}`,
+        source: "Manual trace",
+        coordinates,
+      });
+      segmentSource = "User-traced geometry · moving time estimated at 15 km/h · elevation via Open-Meteo";
+    }
+
+    const segmentPoints = segmentRoute.points.map((point) => ({ ...point }));
+    segmentPoints[0] = { ...segmentPoints[0], lat: start.lat, lon: start.lon };
+    const lastPointIndex = segmentPoints.length - 1;
+    segmentPoints[lastPointIndex] = { ...segmentPoints[lastPointIndex], lat: end.lat, lon: end.lon };
+    routeSegments.push({
+      id: segment.id,
+      startAnchorId: start.id,
+      endAnchorId: end.id,
+      mode: segment.mode,
+      points: segmentPoints,
+      source: segmentSource,
+    });
+    totalMovingMinutes += segmentRoute.metrics.estimatedMovingMinutes;
+  }
+
+  const route = createRouteDataset({
+    id: `route-${Date.now().toString(36)}`,
+    name,
+    source: "Hybrid route · automatic segments via Valhalla/OpenStreetMap; manual geometry by user · elevation via Open-Meteo",
+    coordinates: composeSegmentCoordinates(routeSegments),
+    estimatedMovingMinutes: totalMovingMinutes,
+  });
+  return { route, routeSegments };
 }
