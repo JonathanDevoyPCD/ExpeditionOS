@@ -29,6 +29,33 @@ test("keeps unchanged segment geometry and creates automatic segments for new an
   assert.deepEqual(next[1].points, []);
 });
 
+test("moves a manual segment's endpoints with its anchors and preserves traced points", () => {
+  const previous = [{
+    id: "manual-one",
+    startAnchorId: "start",
+    endAnchorId: "middle",
+    mode: "manual",
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0.2, lon: 0.5 },
+      { lat: 0, lon: 1 },
+    ],
+  }];
+  const movedAnchors = [
+    { ...anchors[0], lat: -0.1, lon: -0.2 },
+    { ...anchors[1], lat: 0.1, lon: 1.2 },
+    anchors[2],
+  ];
+
+  const [segment] = synchronizeRouteSegments(previous, movedAnchors);
+
+  assert.deepEqual(segment.points, [
+    { lat: -0.1, lon: -0.2 },
+    { lat: 0.2, lon: 0.5 },
+    { lat: 0.1, lon: 1.2 },
+  ]);
+});
+
 test("splits a legacy route without losing or duplicating its geometry", () => {
   const points = [
     { lat: 0, lon: 0, elevationM: 10, distanceKm: 0 },
