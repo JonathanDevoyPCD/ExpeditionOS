@@ -1,6 +1,6 @@
 const NGI_TILE_ORIGIN = "https://htonl.dev.openstreetmap.org/ngi-tiles/tiles";
 const NGI_BOUNDS = { west: 16.2, east: 33.1, south: -35.2, north: -21.9 };
-const MAX_ZOOM_BY_LAYER = { "50k": 15, "250k": 12 };
+const ZOOM_RANGE_BY_LAYER = { "50k": { min: 4, max: 15 } };
 
 function isTileInsideCoverage(x, y, zoom) {
   const tileCount = 2 ** zoom;
@@ -13,12 +13,12 @@ function isTileInsideCoverage(x, y, zoom) {
 }
 
 export function resolveNgiTopographicTile(layer, zoom, x, y) {
-  const maxZoom = MAX_ZOOM_BY_LAYER[layer];
+  const zoomRange = ZOOM_RANGE_BY_LAYER[layer];
   if (
-    maxZoom === undefined ||
+    !zoomRange ||
     ![zoom, x, y].every(Number.isSafeInteger) ||
-    zoom < 0 ||
-    zoom > maxZoom ||
+    zoom < zoomRange.min ||
+    zoom > zoomRange.max ||
     x < 0 ||
     y < 0 ||
     x >= 2 ** zoom ||

@@ -9,7 +9,6 @@ const ALTERNATIVE_BASE_LAYER_IDS = [
   "base-topographic",
   "base-google-terrain",
   "base-google-satellite",
-  "base-ngi-topographic-250k",
   "base-ngi-topographic-50k",
   "base-ngi-aerial",
 ] as const;
@@ -48,18 +47,11 @@ export function installAlternativeBaseLayers(map: MapLibreMap) {
     maxzoom: 22,
     attribution: "© Google",
   });
-  map.addSource("ngi-topographic-250k", {
-    type: "raster",
-    tiles: ["/api/map/tiles/ngi/topographic/250k/{z}/{x}/{y}"],
-    tileSize: 256,
-    maxzoom: 12,
-    bounds: NGI_BOUNDS,
-    attribution: NGI_ATTRIBUTION,
-  });
   map.addSource("ngi-topographic-50k", {
     type: "raster",
     tiles: ["/api/map/tiles/ngi/topographic/50k/{z}/{x}/{y}"],
     tileSize: 256,
+    minzoom: 4,
     maxzoom: 15,
     bounds: NGI_BOUNDS,
     attribution: NGI_ATTRIBUTION,
@@ -76,8 +68,7 @@ export function installAlternativeBaseLayers(map: MapLibreMap) {
   addRasterLayer({ id: "base-topographic", type: "raster", source: "topographic", layout: { visibility: "none" } });
   addRasterLayer({ id: "base-google-terrain", type: "raster", source: "google-terrain", layout: { visibility: "none" } });
   addRasterLayer({ id: "base-google-satellite", type: "raster", source: "google-satellite", layout: { visibility: "none" } });
-  addRasterLayer({ id: "base-ngi-topographic-250k", type: "raster", source: "ngi-topographic-250k", minzoom: 0, maxzoom: 13, layout: { visibility: "none" } });
-  addRasterLayer({ id: "base-ngi-topographic-50k", type: "raster", source: "ngi-topographic-50k", minzoom: 13, maxzoom: 24, layout: { visibility: "none" } });
+  addRasterLayer({ id: "base-ngi-topographic-50k", type: "raster", source: "ngi-topographic-50k", minzoom: 4, maxzoom: 24, layout: { visibility: "none" } });
   addRasterLayer({ id: "base-ngi-aerial", type: "raster", source: "ngi-aerial", layout: { visibility: "none" }, paint: { "raster-opacity": 0 } });
 }
 
@@ -97,7 +88,7 @@ export function applyBaseMapLayer(map: MapLibreMap, layer: BaseMapLayer, googleA
     if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", target && !isNgiLayer ? "none" : visibility ?? "visible");
   }
   for (const id of ALTERNATIVE_BASE_LAYER_IDS) {
-    const ngiVisible = isNgiLayer && (id === "base-ngi-topographic-250k" || id === "base-ngi-topographic-50k" || (id === "base-ngi-aerial" && blend > 0));
+    const ngiVisible = isNgiLayer && (id === "base-ngi-topographic-50k" || (id === "base-ngi-aerial" && blend > 0));
     if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", id === target || ngiVisible ? "visible" : "none");
   }
   if (map.getLayer("base-ngi-aerial")) map.setPaintProperty("base-ngi-aerial", "raster-opacity", Math.max(0, Math.min(100, blend)) / 100);

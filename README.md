@@ -12,7 +12,7 @@ The first working slice includes:
 - Server-side parsing of `The Summit Leg Breaker.gpx`.
 - Real route distance, ascent, descent, elevation, grade and duration metrics.
 - An interactive MapLibre route map with 2D and 3D terrain modes.
-- Switchable Default, Topographic, Terrain, Satellite and Global/globe views. Topographic and Satellite use South Africa's NGI 1:50 000/1:250 000 topo sheets and aerial imagery, with a blend slider and Liberty basemap fallback outside NGI coverage. Terrain retains its Google/OpenTopoMap behavior; Global retains the Liberty globe view.
+- Switchable Default, Topographic, Terrain, Satellite and Global/globe views. Topographic and Satellite use South Africa's NGI 1:50 000 topo sheets and aerial imagery, with a blend slider; Liberty remains visible outside NGI coverage and below the available 1:50 000 zoom range. Terrain retains its Google/OpenTopoMap behavior; Global retains the Liberty globe view.
 - A linked elevation profile for inspecting points along the route.
 - Private server-side Gemini configuration through `.env.local`.
 - Live structured Gemini route analysis with feasibility, risks, preparation steps and explicit assumptions.

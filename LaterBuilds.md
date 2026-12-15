@@ -52,7 +52,7 @@ The legacy Directions and Distance Matrix APIs are not priorities because Routes
 
 ## Topographic source roadmap
 
-**Implemented:** The Topographic and Satellite choices now use South Africa's CD:NGI 1:50 000 and 1:250 000 topo sheets and NGI aerial tiles. A blend control overlays aerial imagery on the topo sheets, while Liberty remains visible outside NGI coverage. The user reports that NGI has approved digital viewing; this integration is for on-screen maps only and does not add printing, bulk downloading or offline tile storage.
+**Implemented:** The Topographic and Satellite choices use South Africa's CD:NGI 1:50 000 topo sheets and NGI aerial tiles. The 1:50 000 source is used from zoom levels 4–15; the 1:250 000 source is not used. A blend control overlays aerial imagery on the topo sheets, while Liberty remains visible outside NGI coverage and below zoom 4. The user reports that NGI has approved digital viewing; this integration is for on-screen maps only and does not add printing, bulk downloading or offline tile storage.
 
 **Still needs field validation:** The source tiles are reprojected to Web Mercator and the topographic endpoint uses a same-origin proxy with TMS row conversion. Tile availability and address conversion have been checked, but alignment against at least 12 known control points across three regions has not yet been certified. Do not describe the layers as precisely aligned until that check is complete. Terrain continues to use its existing Google/OpenTopoMap behavior, and Global remains the Liberty globe view.
 
