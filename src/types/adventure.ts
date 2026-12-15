@@ -1,4 +1,4 @@
-import type { RouteDataset } from "@/types/route";
+import type { RouteDataset, RoutePoint } from "@/types/route";
 
 export type AdventureVisibility = "private" | "public";
 export type AdventureAccessRole = "owner" | "editor" | "viewer";
@@ -23,6 +23,25 @@ export type RouteAnchor = {
   day?: number;
   kind?: RouteAnchorKind;
   reason?: string;
+};
+
+export type RouteSegmentPoint = Pick<RoutePoint, "lat" | "lon"> & Partial<Pick<RoutePoint, "elevationM" | "distanceKm">>;
+
+export type RouteSegmentInput = {
+  id: string;
+  startAnchorId: string;
+  endAnchorId: string;
+  mode: "auto" | "manual";
+  points?: RouteSegmentPoint[];
+};
+
+export type RouteSegment = {
+  id: string;
+  startAnchorId: string;
+  endAnchorId: string;
+  mode: "auto" | "manual";
+  points: RouteSegmentPoint[];
+  source?: string;
 };
 
 export type GeocodeResult = {
@@ -67,6 +86,7 @@ export type AdventurePlan = {
   departureTime?: string;
   route: RouteDataset;
   anchors: RouteAnchor[];
+  routeSegments?: RouteSegment[];
   blueprint?: CopilotBlueprint;
   preferences?: RoutePreferences;
   visibility: AdventureVisibility;

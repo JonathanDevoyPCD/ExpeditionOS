@@ -67,6 +67,7 @@ export default function ExpeditionMap({
   const selectPoiRef = useRef(onSelectPoi);
   const initialTerrainEnabled = useRef(terrainEnabled);
   const [baseLayer, setBaseLayer] = useState<BaseMapLayer>("default");
+  const [baseLayerBlend, setBaseLayerBlend] = useState(0);
   const [googleTilesAvailable, setGoogleTilesAvailable] = useState(false);
 
   useEffect(() => {
@@ -267,9 +268,9 @@ export default function ExpeditionMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const update = () => applyBaseMapLayer(map, baseLayer, googleTilesAvailable);
+    const update = () => applyBaseMapLayer(map, baseLayer, googleTilesAvailable, baseLayerBlend);
     if (map.isStyleLoaded()) update(); else map.once("load", update);
-  }, [baseLayer, googleTilesAvailable]);
+  }, [baseLayer, baseLayerBlend, googleTilesAvailable]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -302,5 +303,17 @@ export default function ExpeditionMap({
     }
   }, [selectedPoiId, pois]);
 
-  return <div className="relative h-full min-h-[420px] w-full"><div ref={containerRef} className="h-full min-h-[420px] w-full" aria-label="Interactive expedition route map" /><BaseLayerPicker active={baseLayer} googleAvailable={googleTilesAvailable} onChange={setBaseLayer} /></div>;
+  function changeBaseLayer(layer: BaseMapLayer) {
+    setBaseLayer(layer);
+    if (layer === "topographic") setBaseLayerBlend(0);
+    if (layer === "satellite") setBaseLayerBlend(100);
+  }
+
+  function changeBaseLayerBlend(blend: number) {
+    setBaseLayerBlend(blend);
+    if (blend === 0) setBaseLayer("topographic");
+    if (blend === 100) setBaseLayer("satellite");
+  }
+
+  return <div className="relative h-full min-h-[420px] w-full"><div ref={containerRef} className="h-full min-h-[420px] w-full" aria-label="Interactive expedition route map" /><BaseLayerPicker active={baseLayer} blend={baseLayerBlend} onBlendChange={changeBaseLayerBlend} onChange={changeBaseLayer} /></div>;
 }

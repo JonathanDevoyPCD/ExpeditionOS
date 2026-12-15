@@ -587,6 +587,7 @@ export type Database = {
           owner_id: string
           preferences: Json | null
           route: Json
+          route_segments: Json | null
           source: string
           starts_on: string | null
           updated_at: string
@@ -604,6 +605,7 @@ export type Database = {
           owner_id: string
           preferences?: Json | null
           route: Json
+          route_segments?: Json | null
           source: string
           starts_on?: string | null
           updated_at?: string
@@ -621,6 +623,7 @@ export type Database = {
           owner_id?: string
           preferences?: Json | null
           route?: Json
+          route_segments?: Json | null
           source?: string
           starts_on?: string | null
           updated_at?: string
